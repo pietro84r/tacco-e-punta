@@ -18,7 +18,8 @@ const setup = async () => {
   await startGame(red, g);
   return { red, g };
 };
-const blueLink = () => [...tg.msgs.values()].at(-1).reply_markup.inline_keyboard[0][1].url;
+const lastButtons = () => [...tg.msgs.values()].at(-1).reply_markup.inline_keyboard.flat();
+const blueLink = () => lastButtons()[0].url.replace('&s=0&', '&s=1&');
 
 test('scambio di mosse: un tabellone fissato e un solo avviso', async () => {
   const { red, g } = await setup();
@@ -68,6 +69,22 @@ test('bot senza permessi: errore chiaro e si può riprovare', async () => {
   tg.canPin = true;
   await startGame(room, g);
   assert.ok(tg.pinned);
+});
+
+test('un solo pulsante: chi è di turno, a fine partita chi ha perso', async () => {
+  const { red, g } = await setup();
+  const check = (name, s) => {
+    for (const m of tg.msgs.values()) {
+      const b = m.reply_markup.inline_keyboard.flat();
+      assert.equal(b.length, 1); assert.ok(b[0].text.endsWith(name)); assert.equal(readLink(b[0].url).room.s, s);
+    }
+  };
+  check('Anna', 0);
+  const g1 = advance(g, { p: 9, vx: 300, vy: -3000 });
+  await publish(red, g1); check('Bruno', 1);
+  await publish(red, advance(g1, { p: 20, vx: 0, vy: 3000 })); check('Anna', 0);
+  await publish(red, { ...g1, n: 9, score: [3, 1], over: true, turn: 0 }); check('Bruno', 1);
+  await publish(red, { ...g1, n: 10, score: [1, 3], over: true, turn: 1 }); check('Anna', 0);
 });
 
 test('gruppi, token e link sbagliati', async () => {

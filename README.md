@@ -16,7 +16,7 @@ Gioco a turni: un colpo a testa, sempre a bocce ferme. È una pagina web install
 
 ## Prima partita
 1. Apri la pagina e segui **Crea una nuova partita**: token di @BotFather, gruppo, nomi.
-2. Nel gruppo compaiono due pulsanti: ognuno apre quello con il proprio nome.
+2. Ogni messaggio nel gruppo ha un solo pulsante, con il nome di chi deve giocare: lo apre solo lui. A partita finita è di chi ha perso, per la rivincita.
 3. Per installarla: menu del browser → **Aggiungi a schermata Home**. Se l'app non mostra la partita, incolla il link del tuo pulsante.
 
 Ogni gruppo ospita una partita alla volta. Non togliere il messaggio fissato: contiene la partita.

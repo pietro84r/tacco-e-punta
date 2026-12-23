@@ -44,16 +44,19 @@ export function makeLink(room, g, s = room.s) {
   return `${location.origin}${location.pathname}#${q}`;
 }
 
-const buttons = (room, g) => ({
-  inline_keyboard: [[0, 1].map(s => ({ text: `${s ? '🔵' : '🔴'} ${g.names[s]}`, url: makeLink(room, g, s) }))],
-});
+// Solo il pulsante di chi deve agire: chi è di turno o, a partita finita, chi ha perso (chiede la rivincita).
+const active = g => (g.over ? (g.score[0] < g.score[1] ? 0 : 1) : g.turn);
+const buttons = (room, g) => {
+  const s = active(g);
+  return { inline_keyboard: [[{ text: `${s ? '🔵' : '🔴'} ${g.names[s]}`, url: makeLink(room, g, s) }]] };
+};
 const scoreLine = g => `${g.names[0]} ${g.score[0]} – ${g.score[1]} ${g.names[1]}`;
 
 function board(room, g) {
   const now = g.over ? 'Partita finita.' : `Tocca a ${g.names[g.turn]}.`;
   return {
     text: `⚽ ${scoreLine(g)}\n${now} Lascia fissato questo messaggio: contiene la partita.`,
-    entities: [{ type: 'text_link', offset: 0, length: 1, url: makeLink(room, g, 0) }],
+    entities: [{ type: 'text_link', offset: 0, length: 1, url: makeLink(room, g, active(g)) }],
     link_preview_options: { is_disabled: true }, reply_markup: buttons(room, g),
   };
 }
