@@ -20,8 +20,7 @@ La guida completa si apre nel gioco con il pulsante (i). Regole e formazioni son
 
 ## Prima partita
 1. Apri la pagina e segui **Crea una nuova partita**: token di @BotFather, gruppo, nomi, formazione e colore.
-2. Nel gruppo ognuno tocca una volta **🔔 Sono NOME** e poi **Avvia**. Da lì in poi il bot manda il pulsante in privato solo a chi è di turno e nel gruppo scrive solo il testo.
-   Chi non l'ha ancora fatto continua a trovare il suo pulsante nel gruppo.
+2. A fine turno il bot scrive nel gruppo a chi tocca, con un solo pulsante: quello di chi deve giocare.
    Il pallone ⚽ nel messaggio fissato apre il campo in sola visione.
 3. Per installarla: menu del browser → **Aggiungi a schermata Home**. Se l'app non mostra la partita, incolla il link del tuo pulsante.
 

@@ -1,7 +1,7 @@
 import { W, H, GOAL_L, GOAL_R, CORNER, ZONE, BALL, MAX_V, radius, teamOf, kickoff, createSim, step } from './physics.js';
 import { newGame, choose, advance, newer, record, COLORS } from './state.js';
 import { mountPicker } from './picker.js';
-import { publish, fetchGame, enroll, WATCH } from './telegram.js';
+import { publish, fetchGame, hasPrivate, WATCH } from './telegram.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('c'), ctx = canvas.getContext('2d');
@@ -25,6 +25,8 @@ const EVENTS = {
   goal: ['Gol!', 'Gol dell\'avversario'], own: ['Autogol', 'Autogol dell\'avversario'],
 };
 function status(text, mine = false) { $('status').textContent = text; $('status').className = mine ? 'mine' : ''; }
+// Evidenzia in alto il nome di chi deve giocare.
+const mark = t => { for (const k of [0, 1]) $(`n${k}`).classList.toggle('turn', k === t); };
 function header(score) {
   for (const t of [0, 1]) {
     $(`n${t}`).textContent = g.names[t];
@@ -42,13 +44,14 @@ function show() {
   const lost = me !== WATCH && g.over && g.score[me] < g.score[1 - me];
   $('again').hidden = !lost;       // la rivincita la chiede chi ha perso
   $('pick').hidden = true;
+  mark(g.over ? -1 : g.turn);
   const ev = me !== WATCH && EVENTS[g.result]?.[g.by === me ? 0 : 1];
   const pre = ev ? `${ev}. ` : '', mine = g.turn === me;
   if (g.over) status(me === WATCH ? `Ha vinto ${g.names[g.score[0] > g.score[1] ? 0 : 1]}` : lost ? 'Hai perso' : 'Hai vinto!', true);
   else if (g.pick) {
-    status(mine ? `${g.names[g.start]} ti sfida!` : `${g.names[g.turn]} sta scegliendo la squadra`, mine);
+    status(mine ? `${g.names[g.start]} ti sfida: TOCCA A TE` : `Aspetta: ${g.names[g.turn]} deve scegliere la squadra`, mine);
     if (mine) pick('Scegli la tua squadra', g.cols[g.start], ({ form, color }) => choose(g, form, color));
-  } else status(pre + (mine ? `Tocca a te: ${shots(g.left)}` : `${me === WATCH ? 'Stai guardando. ' : ''}Tocca a ${g.names[g.turn]}`), mine);
+  } else status(pre + (mine ? `TOCCA A TE: ${shots(g.left)}` : `${me === WATCH ? 'Stai guardando. ' : 'Aspetta: '}tocca a ${g.names[g.turn]}`), mine);
   resize();
 }
 
@@ -214,7 +217,6 @@ async function poll() {
     try {
       const v = await fetchGame(room, g);
       if (!busy && (v.i !== g.i || v.n !== g.n)) await receive(v, g);
-      if (!busy && me !== WATCH) await enroll(room, () => g);
     } catch { /* riprova al prossimo giro */ }
   }
 }
@@ -361,6 +363,7 @@ export async function openGame(r, fromLink, known, onSave) {
     localStorage.removeItem(pendingKey());
     await receive(v, known);
   }
-  if (me !== WATCH) enroll(room, () => g).then(() => save(room, g)).catch(() => {});
+  // Partita iniziata con i pulsanti in privato: riporto l'avviso nel gruppo.
+  if (hasPrivate(room)) publish(room, g, undefined, true).then(() => save(room, g)).catch(() => {});
   poll();
 }

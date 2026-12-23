@@ -54,7 +54,7 @@ function home() {
   }
   on('open', async () => {
     const l = readLink($('link').value.trim());
-    if (!l) throw new Error('Link non valido: copialo dal pulsante che ti ha mandato il bot.');
+    if (!l) throw new Error('Link non valido: copialo dal pulsante sotto l\'ultimo messaggio del bot.');
     enter(l);
   });
 
