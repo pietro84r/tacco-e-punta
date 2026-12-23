@@ -1,5 +1,5 @@
 import { newGame } from './state.js';
-import { call, readLink, validToken, findGroups, startGame, makeLink } from './telegram.js';
+import { call, readLink, validToken, findGroups, startGame, makeLink, newRoom, WATCH } from './telegram.js';
 import { openGame } from './game.js';
 
 const $ = id => document.getElementById(id);
@@ -8,6 +8,7 @@ const load = () => { try { return JSON.parse(localStorage.getItem(SAVED)) || {};
 
 // Ricorda la partita per riaprirla dall'icona dell'app.
 function remember(room, g) {
+  if (room.s === WATCH) return;
   const all = load();
   all[`${room.c}/${room.s}`] = { link: makeLink(room, g), title: `${g.names[0]} – ${g.names[1]}`, at: Date.now() };
   localStorage.setItem(SAVED, JSON.stringify(all));
@@ -47,7 +48,7 @@ function home() {
   }
   on('open', async () => {
     const l = readLink($('link').value.trim());
-    if (!l) throw new Error('Link non valido: copialo dal pulsante con il tuo nome nel gruppo.');
+    if (!l) throw new Error('Link non valido: copialo dal pulsante che ti ha mandato il bot.');
     enter(l);
   });
 
@@ -67,7 +68,7 @@ function home() {
     $('group').replaceChildren(...groups.map(x => new Option(x.title, x.id)));
     $('step3').hidden = false;
   });
-  const room = { h: 0, w: 0, s: 0 };
+  const room = newRoom('', '');
   on('start', async () => {
     Object.assign(room, { t: token, c: $('group').value });
     const g = newGame($('red').value, $('blue').value);

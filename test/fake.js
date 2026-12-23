@@ -1,6 +1,8 @@
 // Telegram simulato: un gruppo con messaggi, messaggio fissato e permessi.
 export class FakeTelegram {
-  constructor() { Object.assign(this, { chat: -100, title: 'Sfida', msgs: new Map(), pinned: null, next: 1, canPin: true, movedTo: null, fail: 0, log: [] }); }
+  constructor() { Object.assign(this, { chat: -100, title: 'Sfida', msgs: new Map(), pinned: null, next: 1, canPin: true, movedTo: null, fail: 0, log: [], updates: [], priv: new Map() }); }
+  // Una persona preme Avvia nella chat privata col bot.
+  pressStart(id, code) { this.priv.set(id, new Map()); this.updates.push({ message: { chat: { id, type: 'private' }, text: `/start ${code}` } }); }
   err(code, description, parameters) { return { ok: false, error_code: code, description, parameters }; }
   handle(token, method, raw) {
     const p = { ...raw };
@@ -10,7 +12,13 @@ export class FakeTelegram {
     if (token !== '123456:abcdefghijklmnopqrstuvwxyz') return this.err(401, 'Unauthorized');
     if (method === 'getMe') return { ok: true, result: { username: 'prova_bot' } };
     if (method === 'getUpdates') return { ok: true, result: [
-      { my_chat_member: { chat: { id: this.chat, type: 'supergroup', title: this.title }, new_chat_member: { status: 'administrator' } } }] };
+      { my_chat_member: { chat: { id: this.chat, type: 'supergroup', title: this.title }, new_chat_member: { status: 'administrator' } } }, ...this.updates] };
+    if (Number(p.chat_id) > 0) {
+      const box = this.priv.get(Number(p.chat_id)), n = Number(p.message_id);
+      if (!box) return this.err(403, 'Forbidden: bot was blocked by the user');
+      if (method === 'sendMessage') { const m = { message_id: this.next++, text: p.text, reply_markup: p.reply_markup }; box.set(m.message_id, m); return { ok: true, result: m }; }
+      if (method === 'deleteMessage') return box.delete(n) ? { ok: true, result: true } : this.err(400, 'Bad Request: message to delete not found');
+    }
     if (this.movedTo && Number(p.chat_id) === this.chat) return this.err(400, 'Bad Request: group chat was upgraded to a supergroup chat', { migrate_to_chat_id: this.movedTo });
     if (Number(p.chat_id) !== (this.movedTo ?? this.chat)) return this.err(400, 'Bad Request: chat not found');
     const id = Number(p.message_id);

@@ -1,6 +1,6 @@
 import { W, H, GOAL_L, GOAL_R, CORNER, ZONE, BALL, MAX_V, radius, teamOf, kickoff, createSim, step } from './physics.js';
 import { newGame, advance, newer } from './state.js';
-import { publish, fetchGame } from './telegram.js';
+import { publish, fetchGame, enroll, WATCH } from './telegram.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('c'), ctx = canvas.getContext('2d');
@@ -29,8 +29,9 @@ function show() {
   $('score').textContent = `${g.score[0]} – ${g.score[1]}`;
   const lost = g.over && g.score[me] < g.score[1 - me];
   $('again').hidden = !lost;       // la rivincita la chiede chi ha perso
-  const ev = EVENTS[g.result]?.[g.by === me ? 0 : 1];
-  if (g.over) status(lost ? 'Hai perso' : 'Hai vinto!', true);
+  const ev = me !== WATCH && EVENTS[g.result]?.[g.by === me ? 0 : 1];
+  if (me === WATCH) status(g.over ? `Ha vinto ${g.names[g.score[0] > g.score[1] ? 0 : 1]}` : `Stai guardando. Tocca a ${g.names[g.turn]}`);
+  else if (g.over) status(lost ? 'Hai perso' : 'Hai vinto!', true);
   else status((ev ? `${ev}. ` : '') + (g.turn === me ? 'Tocca a te' : `Tocca a ${g.names[1 - me]}`), g.turn === me);
   resize();
 }
@@ -118,6 +119,7 @@ async function poll() {
     try {
       const v = await fetchGame(room, g);
       if (!busy && (v.i !== g.i || v.n !== g.n)) { busy = true; await receive(v, g); }
+      if (!busy && me !== WATCH) await enroll(room, () => g);
     } catch { /* riprova al prossimo giro */ }
   }
 }
@@ -252,5 +254,6 @@ export async function openGame(r, fromLink, known, onSave) {
     localStorage.removeItem(pendingKey());
     await receive(v, known);
   }
+  if (me !== WATCH) enroll(room, () => g).then(() => save(room, g)).catch(() => {});
   poll();
 }

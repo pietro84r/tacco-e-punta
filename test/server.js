@@ -9,7 +9,9 @@ const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/cs
 
 http.createServer(async (q, r) => {
   r.setHeader('access-control-allow-origin', '*'); r.setHeader('content-type', 'application/json; charset=utf-8');
-  if (q.url === '/messaggi') return r.end(JSON.stringify({ pinned: tg.pinned, msgs: [...tg.msgs.values()], log: tg.log }));
+  if (q.url === '/messaggi') return r.end(JSON.stringify({ pinned: tg.pinned, msgs: [...tg.msgs.values()], privati: [...tg.priv].map(([id, m]) => [id, [...m.values()]]), log: tg.log }));
+  const press = /^\/avvia\?(\d+)&(\w+)$/.exec(q.url);
+  if (press) { tg.pressStart(Number(press[1]), press[2]); return r.end('{}'); }
   if (q.method !== 'POST') return r.writeHead(405).end('{}');
   let b = ''; for await (const c of q) b += c;
   const [, token, method] = /^\/bot([^/]+)\/(\w+)$/.exec(q.url);
