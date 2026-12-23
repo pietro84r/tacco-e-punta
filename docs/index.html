@@ -7,7 +7,7 @@
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#14301f">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<title>Punta di dito</title>
+<title>Tacco e Punta</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -15,7 +15,7 @@
 </head>
 <body>
 <main id="home" hidden>
-  <h1>Calcio in punta di dito</h1>
+  <div class="top"><h1>Tacco e Punta</h1><button class="info" type="button" aria-label="Guida di gioco">i</button></div>
   <section id="saved" hidden><h2>Le tue partite</h2><div id="list"></div></section>
   <section>
     <h2>Hai ricevuto un link?</h2>
@@ -31,11 +31,13 @@
       <li id="step2" hidden>Crea un gruppo Telegram con il tuo avversario, poi aggiungi il bot <b>come amministratore</b>.
         <a id="add" class="btn" target="_blank" rel="noopener">Aggiungi il bot al gruppo</a>
         <button id="find">Fatto, trova il gruppo</button></li>
-      <li id="step3" hidden>Scegli i nomi e comincia.
+      <li id="step3" hidden>Prepara la sfida.
         <label>Gruppo<select id="group"></select></label>
-        <label>🔴 Rossi (iniziano)<input id="red" maxlength="20" placeholder="Il tuo nome"></label>
-        <label>🔵 Blu<input id="blue" maxlength="20" placeholder="Nome dell'avversario"></label>
-        <button id="start">Crea la partita</button></li>
+        <label>Il tuo nome<input id="red" maxlength="20"></label>
+        <label>Nome dell'avversario<input id="blue" maxlength="20"></label>
+        <p>La tua squadra (l'avversario sceglierà la sua)</p>
+        <div id="mine"></div>
+        <button id="start">Lancia la sfida</button></li>
     </ol>
     <p class="note">Usa un bot dedicato solo al gioco: chi è nel gruppo può vederne il token.</p>
   </details>
@@ -43,14 +45,48 @@
 </main>
 <div id="game" hidden>
   <header>
-    <div class="name" id="n0" style="--c:#d7263d"></div>
+    <div class="name" id="n0"></div>
     <div id="score"></div>
-    <div class="name" id="n1" style="--c:#1f5fd1"></div>
+    <div class="name" id="n1"></div>
   </header>
   <div id="status" role="status">Carico la partita…</div>
-  <button id="again" hidden>Rivincita</button>
-  <div id="wrap"><canvas id="c"></canvas></div>
+  <div id="wrap">
+    <canvas id="c"></canvas>
+    <div id="pick" hidden>
+      <h2 id="pickTitle"></h2>
+      <div id="pickBox"></div>
+      <button id="pickOk">Conferma</button>
+    </div>
+  </div>
+  <footer>
+    <button id="review" type="button" disabled>↺ Rivedi</button>
+    <span id="tally"></span>
+    <button id="again" type="button" hidden>Rivincita</button>
+    <button class="info" type="button" aria-label="Guida di gioco">i</button>
+  </footer>
 </div>
+<dialog id="guide" aria-labelledby="guideTitle">
+  <h2 id="guideTitle">Guida di gioco</h2>
+  <h3>Come si tira</h3>
+  <p>Trascina indietro una tua pedina, come una fionda, e rilascia. La percentuale indica la forza. Per annullare, torna vicino al punto di partenza.</p>
+  <p>Si gioca sempre a bocce ferme. Anche il portiere si muove a mano.</p>
+  <h3>Quanti colpi hai</h3>
+  <ul>
+    <li><b>3 colpi</b> con la palla nella tua metà campo</li>
+    <li><b>2 colpi</b> dalla metà campo alla linea tratteggiata avversaria (3/4)</li>
+    <li><b>1 colpo</b> oltre quella linea</li>
+  </ul>
+  <p>Puoi usarli con pedine diverse e anche senza toccare la palla. Se la palla avanza in una zona con meno colpi, quelli rimasti diminuiscono. Sotto il punteggio vedi quanti te ne restano.</p>
+  <h3>Gol</h3>
+  <p>Vale solo se, prima del tiro, la palla era già oltre la linea tratteggiata avversaria. Altrimenti il tiro è annullato e tocca all'altro. L'autogol vale sempre.</p>
+  <h3>Falli</h3>
+  <p>Se tocchi un avversario prima della palla, il colpo è annullato e il turno finisce.</p>
+  <h3>Partita</h3>
+  <p>I bordi fanno da sponda. Vince chi arriva a 3 gol. Chi perde può chiedere la rivincita, e i due scelgono di nuovo formazione e colore.</p>
+  <h3>Turni</h3>
+  <p>Ogni colpo parte da solo quando tutto è fermo. A fine turno il bot avvisa l'avversario su Telegram. Con <b>Rivedi</b> riguardi i colpi dell'ultimo turno.</p>
+  <button id="guideClose" type="button">Ho capito</button>
+</dialog>
 <script type="module" src="main.js"></script>
 </body>
 </html>

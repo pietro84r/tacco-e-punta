@@ -1,19 +1,22 @@
 import { W, H, GOAL_L, GOAL_R, CORNER, ZONE, BALL, MAX_V, radius, teamOf, kickoff, createSim, step } from './physics.js';
-import { newGame, advance, newer } from './state.js';
+import { newGame, choose, advance, newer, record, COLORS } from './state.js';
+import { mountPicker } from './picker.js';
 import { publish, fetchGame, enroll, WATCH } from './telegram.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('c'), ctx = canvas.getContext('2d');
-const COLORS = ['#d7263d', '#1f5fd1'];
 const MX = 20, MY = 44;           // margini attorno al campo
 const PULL = 220, MIN_PULL = 22;  // trascinamento per la forza massima / per annullare
 
 let room = null, g = null, me = 0; // gruppo, partita, la mia squadra
 let pos = kickoff(0);              // posizioni disegnate
-let aim = null, busy = true, scale = 1, save = () => {};
+let aim = null, party = null, busy = true, scale = 1, save = () => {};
 const pendingKey = () => `colpo:${room.c}/${me}`;
 const wait = ms => new Promise(r => setTimeout(r, ms));
-const myTurn = () => g && !busy && !g.over && g.turn === me;
+const myTurn = () => g && !busy && !g.over && !g.pick && g.turn === me;
+const look = t => COLORS[g?.cols[t] ?? t];
+const free = () => { busy = false; $('review').disabled = !g.steps.length; draw(); };
+const lock = () => { busy = true; $('review').disabled = true; };
 
 // ---------- testo ----------
 const EVENTS = {
@@ -22,18 +25,45 @@ const EVENTS = {
   goal: ['Gol!', 'Gol dell\'avversario'], own: ['Autogol', 'Autogol dell\'avversario'],
 };
 function status(text, mine = false) { $('status').textContent = text; $('status').className = mine ? 'mine' : ''; }
+function header(score) {
+  for (const t of [0, 1]) {
+    $(`n${t}`).textContent = g.names[t];
+    $(`n${t}`).style.setProperty('--c', g.cols[t] === null ? 'transparent' : look(t).hex);
+  }
+  $('score').textContent = `${score[0]} – ${score[1]}`;
+}
+const shots = n => `${n} ${n === 1 ? 'colpo' : 'colpi'} ${'●'.repeat(n)}`;
+
 function show() {
   pos = g.pos;
-  $('n0').textContent = g.names[0];
-  $('n1').textContent = g.names[1];
-  $('score').textContent = `${g.score[0]} – ${g.score[1]}`;
-  const lost = g.over && g.score[me] < g.score[1 - me];
+  header(g.score);
+  const [a, b] = record(g);
+  $('tally').textContent = a + b ? `Vittorie ${a} – ${b}` : '';
+  const lost = me !== WATCH && g.over && g.score[me] < g.score[1 - me];
   $('again').hidden = !lost;       // la rivincita la chiede chi ha perso
+  $('pick').hidden = true;
   const ev = me !== WATCH && EVENTS[g.result]?.[g.by === me ? 0 : 1];
-  if (me === WATCH) status(g.over ? `Ha vinto ${g.names[g.score[0] > g.score[1] ? 0 : 1]}` : `Stai guardando. Tocca a ${g.names[g.turn]}`);
-  else if (g.over) status(lost ? 'Hai perso' : 'Hai vinto!', true);
-  else status((ev ? `${ev}. ` : '') + (g.turn === me ? 'Tocca a te' : `Tocca a ${g.names[1 - me]}`), g.turn === me);
+  const pre = ev ? `${ev}. ` : '', mine = g.turn === me;
+  if (g.over) status(me === WATCH ? `Ha vinto ${g.names[g.score[0] > g.score[1] ? 0 : 1]}` : lost ? 'Hai perso' : 'Hai vinto!', true);
+  else if (g.pick) {
+    status(mine ? `${g.names[g.start]} ti sfida!` : `${g.names[g.turn]} sta scegliendo la squadra`, mine);
+    if (mine) pick('Scegli la tua squadra', g.cols[g.start], ({ form, color }) => choose(g, form, color));
+  } else status(pre + (mine ? `Tocca a te: ${shots(g.left)}` : `${me === WATCH ? 'Stai guardando. ' : ''}Tocca a ${g.names[g.turn]}`), mine);
   resize();
+}
+
+// Pannello di scelta; next costruisce la nuova versione della partita da inviare.
+function pick(title, taken, next) {
+  $('pickTitle').textContent = title;
+  const choice = mountPicker($('pickBox'), { form: g.forms[me] ?? 0, color: g.cols[me] ?? 1, taken });
+  $('pick').hidden = false;
+  $('pickOk').disabled = false;
+  $('pickOk').onclick = async () => {
+    $('pickOk').disabled = true;
+    lock();
+    if (!await send(next(choice()))) return;
+    show(); free();
+  };
 }
 
 // ---------- movimento ----------
@@ -65,7 +95,7 @@ function animate(from, move) {
 
 // Invia la partita aggiornata al gruppo. Se fallisce, il colpo resta salvato e riparte alla riapertura.
 async function send(next) {
-  g = next;
+  g = next;                        // versione già valida per chi gioca
   save(room, g);
   try {
     await publish(room, g, () => status('Connessione assente: riprovo a inviare la mossa…'));
@@ -79,38 +109,103 @@ async function send(next) {
 }
 
 async function flick(p, vx, vy) {
-  busy = true;
-  const next = advance(g, { p, vx, vy });
+  lock();
+  const next = advance(g, { p, vx, vy }), step = next.steps.at(-1);
   // Salvato subito: se chiudi adesso il colpo vale lo stesso e parte alla riapertura.
-  localStorage.setItem(pendingKey(), JSON.stringify({ i: next.i, n: next.n, move: next.move }));
+  localStorage.setItem(pendingKey(), JSON.stringify({ i: next.i, n: next.n, move: step.move }));
   status('');
-  await animate(g.pos, next.move);
-  if (!await send(next)) return;   // tutto fermo: la mossa parte da sola
-  show();
-  busy = false; draw();
+  await animate(step.from, step.move);
+  const sent = send(next);         // tutto fermo: la mossa parte da sola
+  await celebrate(next, step);
+  if (!await sent) return;
+  show(); free();
 }
 
-async function replay() {
-  busy = true;
-  status(`Colpo di ${g.names[g.by]}`);
+// Rivede i colpi indicati, uno dopo l'altro.
+async function playSteps(steps) {
   $('again').hidden = true;
-  pos = g.from; draw();
-  await wait(500);
-  await animate(g.from, g.move);
-  if (g.result !== 'ok') await wait(700);
+  $('pick').hidden = true;
+  header(g.base);
+  for (const [k, step] of steps.entries()) {
+    const left = g.steps.length > 1 ? ` (${g.steps.indexOf(step) + 1} di ${g.steps.length})` : '';
+    status(`Colpo di ${g.names[g.by]}${left}`);
+    pos = step.from; draw();
+    await wait(k ? 350 : 500);
+    await animate(step.from, step.move);
+    await celebrate(g, step);
+    if (step.result === 'foul' || step.result === 'far') await wait(700);
+  }
 }
 
-// Mostra una versione appena ricevuta, rivedendo il colpo dell'avversario.
+// Coriandoli e scritta per chi ha segnato.
+async function celebrate(game, step) {
+  if (step.result !== 'goal' && step.result !== 'own') return;
+  const team = step.result === 'goal' ? game.by : 1 - game.by;
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  header(game.score);
+  status(`Gol di ${game.names[team]}!`, team === me);
+  const hues = [look(team).hex, '#ffffff', '#ffd84d'], start = performance.now(), LONG = 2400;
+  party = {
+    team, t: 0,
+    bits: still ? [] : Array.from({ length: 90 }, (_, k) => ({
+      x: W / 2, y: H * 0.45, vx: (Math.random() - 0.5) * 900, vy: -Math.random() * 900 - 150, a: Math.random() * 6, c: hues[k % 3],
+    })),
+  };
+  const tick = now => {
+    if (!party) return;
+    party.t = Math.max(0, now - start) / 1000;
+    draw();
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+  if (!document.hidden) await wait(LONG);
+  party = null;
+  draw();
+}
+
+function drawParty() {
+  const { t, bits, team } = party;
+  for (const b of bits) {
+    ctx.save();
+    ctx.translate(b.x + b.vx * t, b.y + b.vy * t + 700 * t * t);
+    ctx.rotate(b.a + t * 6);
+    ctx.fillStyle = b.c;
+    ctx.fillRect(-9, -5, 18, 10);
+    ctx.restore();
+  }
+  const size = 150 * Math.min(1, 0.4 + t * 3);
+  ctx.font = `900 ${size}px system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'round'; ctx.lineWidth = 18; ctx.strokeStyle = look(team).ink; ctx.fillStyle = look(team).hex;
+  ctx.strokeText('GOL!', W / 2, H * 0.45); ctx.fillText('GOL!', W / 2, H * 0.45);
+}
+
+// Le posizioni ricevute devono proseguire quelle che conoscevo.
+function altered(v, old) {
+  const k = v.n - old.n, same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  if (v.i !== old.i || k <= 0 || k > v.moves.length) return false;
+  if (k === v.moves.length) return !same([v.from, v.base], [old.pos, old.score]);
+  return !same([v.from, v.base, v.moves.slice(0, -k)], [old.from, old.base, old.moves]);
+}
+
+// Mostra una versione appena ricevuta, rivedendo i colpi non ancora visti dell'avversario.
 async function receive(v, before) {
-  const tampered = before && v.i === before.i && v.n === before.n + 1 &&
-    JSON.stringify([v.from, v.base]) !== JSON.stringify([before.pos, before.score]);
+  lock();
+  const seen = before && before.i === v.i && v.n > before.n ? v.n - before.n : v.steps.length;
+  const tampered = before && altered(v, before);
   g = v;
   save(room, g);
-  if (g.move && g.by !== me) await replay();
+  if (g.steps.length && g.by !== me) await playSteps(g.steps.slice(-seen));
   show();
-  if (tampered) status('Attenzione: le posizioni non corrispondono al tuo ultimo colpo', true);
-  busy = false; draw();
+  if (tampered) status('Attenzione: le posizioni non corrispondono al colpo precedente', true);
+  free();
 }
+
+$('review').addEventListener('click', async () => {
+  if (busy) return;
+  lock();
+  await playSteps(g.steps);
+  show(); free();
+});
 
 async function poll() {
   for (;;) {
@@ -118,7 +213,7 @@ async function poll() {
     if (busy || document.hidden || myTurn()) continue;
     try {
       const v = await fetchGame(room, g);
-      if (!busy && (v.i !== g.i || v.n !== g.n)) { busy = true; await receive(v, g); }
+      if (!busy && (v.i !== g.i || v.n !== g.n)) await receive(v, g);
       if (!busy && me !== WATCH) await enroll(room, () => g);
     } catch { /* riprova al prossimo giro */ }
   }
@@ -164,16 +259,21 @@ function draw() {
   pos.forEach((p, i) => {
     const [x, y] = view(p), r = radius(i), t = teamOf(i);
     ctx.fillStyle = '#0003'; ctx.beginPath(); ctx.arc(x + 2, y + 4, r, 0, 7); ctx.fill();
-    ctx.fillStyle = i === BALL ? '#fff' : COLORS[t];
+    if (canPlay && t === me) {     // anello attorno alle pedine che puoi muovere
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.arc(x, y, r + 5, 0, 7); ctx.stroke();
+    }
+    ctx.fillStyle = i === BALL ? '#fff' : look(t).hex;
     ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
     ctx.lineWidth = i === BALL ? 2 : 3;
-    ctx.strokeStyle = i === BALL ? '#222' : canPlay && t === me ? '#ffd84d' : '#fff';
+    ctx.strokeStyle = i === BALL ? '#222' : look(t).ink;
     ctx.stroke();
     if (i === BALL) return;
-    ctx.fillStyle = '#fff'; ctx.font = '700 18px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = look(t).ink; ctx.font = '700 18px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillText(i % 11 + 1, x, y + 1);
   });
 
+  if (party) drawParty();
   if (aim) {
     const [x, y] = view(pos[aim.p]), len = Math.hypot(aim.dx, aim.dy);
     if (len < MIN_PULL) return;
@@ -183,6 +283,12 @@ function draw() {
     ctx.beginPath(); ctx.moveTo(x + ux * r, y + uy * r); ctx.lineTo(ex, ey); ctx.stroke(); ctx.lineCap = 'butt';
     ctx.beginPath(); ctx.moveTo(ex + ux * 20, ey + uy * 20);
     ctx.lineTo(ex - uy * 14, ey + ux * 14); ctx.lineTo(ex + uy * 14, ey - ux * 14); ctx.fill();
+    // Forza in percentuale, sempre dentro il campo.
+    const tx = Math.max(60, Math.min(W - 60, ex + ux * 60)), ty = Math.max(30, Math.min(H - 30, ey + uy * 50));
+    ctx.font = '800 40px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.lineWidth = 8; ctx.lineJoin = 'round'; ctx.strokeStyle = '#14301f'; ctx.fillStyle = '#fff';
+    const label = `${Math.round(f * 100)}%`;
+    ctx.strokeText(label, tx, ty); ctx.fillText(label, tx, ty);
   }
 }
 
@@ -219,12 +325,11 @@ canvas.addEventListener('pointerup', () => {
   flick(p, Math.round(s * dx / len * v), Math.round(s * dy / len * v));
 });
 
-$('again').addEventListener('click', async () => {
-  busy = true;
+$('again').addEventListener('click', () => {
   $('again').hidden = true;
-  if (!await send(newGame(...g.names, Math.max(Date.now(), g.i + 1)))) return;
-  show();
-  busy = false; draw();
+  pick('Rivincita: scegli la tua squadra', null, ({ form, color }) => newGame({
+    names: g.names, start: me, form, color, tally: record(g), i: Math.max(Date.now(), g.i + 1),
+  }));
 });
 
 // ---------- avvio ----------
@@ -244,12 +349,14 @@ export async function openGame(r, fromLink, known, onSave) {
   }
   if (!v) return status('Partita non trovata: apri il link più recente dal gruppo');
 
-  // Un colpo già tirato ma non arrivato al gruppo: lo invio adesso.
+  // Un colpo (o una scelta) già fatto ma non arrivato al gruppo: lo invio adesso.
   let saved = null;
   try { saved = JSON.parse(localStorage.getItem(pendingKey())); } catch { /* ignora */ }
-  if (saved && saved.i === v.i && (saved.n === v.n + 1 || (saved.n === v.n && v.by === me))) {
-    if (!await send(saved.n === v.n ? v : advance(v, saved.move))) return;
-    show(); busy = false; draw();
+  const late = saved && saved.i === v.i && saved.n === v.n + 1 && v.turn === me ? advance(v, saved.move)
+    : me !== WATCH && v === known && room.seen !== `${v.i}.${v.n}` ? v : null;
+  if (late) {
+    if (!await send(late)) return;
+    show(); free();
   } else {
     localStorage.removeItem(pendingKey());
     await receive(v, known);

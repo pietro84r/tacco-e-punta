@@ -1,5 +1,5 @@
 // Prima la rete (così gli aggiornamenti arrivano subito), poi la copia salvata.
-const CACHE = 'punta-di-dito';
+const CACHE = 'tacco-e-punta';
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', e => {

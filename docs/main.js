@@ -1,4 +1,5 @@
-import { newGame } from './state.js';
+import { record } from './state.js';
+import { mountPicker } from './picker.js';
 import { call, readLink, validToken, findGroups, startGame, makeLink, newRoom, WATCH } from './telegram.js';
 import { openGame } from './game.js';
 
@@ -10,7 +11,7 @@ const load = () => { try { return JSON.parse(localStorage.getItem(SAVED)) || {};
 function remember(room, g) {
   if (room.s === WATCH) return;
   const all = load();
-  all[`${room.c}/${room.s}`] = { link: makeLink(room, g), title: `${g.names[0]} – ${g.names[1]}`, at: Date.now() };
+  all[`${room.c}/${room.s}`] = { link: makeLink(room, g), title: `${g.names[0]} – ${g.names[1]}`, tally: record(g), at: Date.now() };
   localStorage.setItem(SAVED, JSON.stringify(all));
 }
 
@@ -43,6 +44,11 @@ function home() {
   for (const p of list) {
     const b = document.createElement('button');
     b.textContent = p.title;
+    const [a, z, x, y] = p.tally || [0, 0, 0, 0];
+    const sub = document.createElement('span');
+    sub.className = 'sub';
+    sub.textContent = a + z ? `Vittorie ${a} – ${z} · Gol ${x} – ${y}` : 'Nessuna partita finita';
+    b.append(sub);
     b.onclick = () => { const l = readLink(p.link); if (l) enter(l); };
     $('list').append(b);
   }
@@ -68,15 +74,19 @@ function home() {
     $('group').replaceChildren(...groups.map(x => new Option(x.title, x.id)));
     $('step3').hidden = false;
   });
+  const mine = mountPicker($('mine'));
   const room = newRoom('', '');
   on('start', async () => {
     Object.assign(room, { t: token, c: $('group').value });
-    const g = newGame($('red').value, $('blue').value);
-    await startGame(room, g);
+    const g = await startGame(room, { names: [$('red').value, $('blue').value], ...mine() });
     remember(room, g);
     enter({ room, game: g });
   });
 }
+
+for (const b of document.querySelectorAll('.info')) b.onclick = () => $('guide').showModal();
+$('guideClose').onclick = () => $('guide').close();
+$('guide').onclick = e => { if (e.target === $('guide')) $('guide').close(); }; // tocco fuori
 
 const link = readLink(location.hash);
 if (link) enter(link); else home();

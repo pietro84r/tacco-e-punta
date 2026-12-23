@@ -5,7 +5,7 @@
 export const W = 680, H = 1000;            // campo
 export const GOAL_L = 240, GOAL_R = 440;   // pali
 export const CORNER = 70;                  // angoli smussati: la palla non si incastra
-export const ZONE = 300;                   // da qui in avanti il tiro è valido
+export const ZONE = 250;                   // linea dei 3/4: da qui in avanti il tiro è valido
 export const BALL = 22;                    // indice della palla (0-10 squadra 0, 11-21 squadra 1)
 export const MAX_V = 6000;                 // forza massima (millesimi di unità per passo)
 export const WIN = 3;                      // gol per vincere
@@ -16,19 +16,31 @@ export const radius = i => (i === BALL ? 10 : i % 11 === 0 ? 26 : 20);
 const invMass = i => (i === BALL ? 1 / 0.3 : 1);
 const friction = i => (i === BALL ? 0.0225 : 0.03);
 
-// Schieramento a inizio partita e dopo ogni gol. La squadra 0 difende in basso (y = H).
-export function kickoff(team) {
-  const own = [
-    [340, 970],
-    [110, 820], [263, 820], [417, 820], [570, 820],
-    [160, 690], [340, 720], [520, 690],
-    [170, 570], [340, 600], [510, 570],
-  ];
-  const side = t => own.map(([x, y], i) => {
-    if (i === 9 && t === team) y = 540;    // chi batte è vicino alla palla
+// Formazioni: i 10 giocatori di movimento, viste dalla squadra 0 che difende in basso (y = H).
+// Il nono della lista è la punta che batte il calcio d'inizio.
+const row = (y, ...xs) => xs.map(x => [x, y]);
+export const FORMATIONS = [
+  ['4-3-3', [...row(820, 110, 263, 417, 570), [160, 690], [340, 720], [520, 690], [170, 570], [340, 600], [510, 570]]],
+  ['4-4-2', [...row(820, 110, 263, 417, 570), ...row(700, 110, 263, 417, 570), ...row(590, 250, 430)]],
+  ['3-5-2', [...row(830, 170, 340, 510), ...row(700, 80, 210, 340, 470, 600), ...row(590, 250, 430)]],
+  ['5-3-2', [...row(820, 80, 210, 340, 470, 600), ...row(700, 160, 340, 520), ...row(590, 250, 430)]],
+  ['4-2-3-1', [...row(820, 110, 263, 417, 570), ...row(740, 240, 440), ...row(650, 130, 550), [340, 595], [340, 665]]],
+  ['3-4-3', [...row(830, 170, 340, 510), ...row(700, 110, 263, 417, 570), [170, 580], [340, 600], [510, 580]]],
+];
+
+// Schieramento a inizio partita e dopo ogni gol; forms = formazione di ciascuna squadra.
+export function kickoff(team, forms = [0, 0]) {
+  const side = t => [[340, 970], ...FORMATIONS[forms[t] ?? 0][1]].map(([x, y], i) => {
+    if (i === 9 && t === team) [x, y] = [340, 540]; // chi batte è vicino alla palla
     return t === 0 ? [x, y] : [W - x, H - y];
   });
   return [...side(0), ...side(1), [W / 2, H / 2]];
+}
+
+// Colpi concessi: 3 con la palla nella propria metà campo, 2 fino ai 3/4, 1 oltre.
+export function allowance(team, pos) {
+  const y = team === 0 ? pos[BALL][1] : H - pos[BALL][1];
+  return y >= H / 2 ? 3 : y > ZONE ? 2 : 1;
 }
 
 export function validMove(m, turn) {
@@ -124,21 +136,21 @@ export function step(s) {
 const round = v => Math.round(v * 10) / 10; // decimi: entrano in un link
 
 // Esito a bocce ferme: nuove posizioni, chi ha segnato, a chi tocca.
-export function outcome(s, from, score) {
+export function outcome(s, from, score, forms, zone = ZONE) {
   const next = 1 - s.team;
   if (s.foul) return { result: 'foul', pos: from, score, turn: next };
   if (s.goal >= 0) {
-    const inZone = s.team === 0 ? s.startY <= ZONE : s.startY >= H - ZONE;
+    const inZone = s.team === 0 ? s.startY <= zone : s.startY >= H - zone;
     if (s.goal === s.team && !inZone) return { result: 'far', pos: from, score, turn: next };
     const sc = [...score];
     sc[s.goal]++;
-    return { result: s.goal === s.team ? 'goal' : 'own', pos: kickoff(1 - s.goal), score: sc, turn: 1 - s.goal };
+    return { result: s.goal === s.team ? 'goal' : 'own', pos: kickoff(1 - s.goal, forms), score: sc, turn: 1 - s.goal };
   }
   return { result: 'ok', pos: s.b.map(o => [round(o.x), round(o.y)]), score, turn: next };
 }
 
-export function play(pos, move, score) {
+export function play(pos, move, score, forms, zone) {
   const s = createSim(pos, move);
   while (!s.done) step(s);
-  return outcome(s, pos, score);
+  return outcome(s, pos, score, forms, zone);
 }

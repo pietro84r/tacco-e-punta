@@ -1,7 +1,7 @@
 // Il gruppo Telegram fa da server. Il messaggio fissato ("tabellone") contiene la partita.
-// A ogni colpo il bot aggiorna il tabellone, scrive il resoconto nel gruppo e manda
-// il pulsante per giocare in privato a chi è di turno.
-import { encode, decode, newer } from './state.js';
+// A ogni colpo il bot aggiorna il tabellone; a fine turno scrive il resoconto nel gruppo
+// e manda in privato il pulsante per giocare a chi è di turno.
+import { encode, decode, newer, newGame, record, COLORS } from './state.js';
 
 const API = 'https://api.telegram.org';
 const wait = ms => new Promise(r => setTimeout(r, ms));
@@ -35,8 +35,8 @@ export const WATCH = 2;                  // "squadra" di chi guarda soltanto
 const pair = s => { const m = /^(\d+)\.(\d+)$/.exec(s || ''); return m ? [Number(m[1]), Number(m[2])] : [0, 0]; };
 
 // room = { t: token, c: gruppo, s: squadra di chi apre, h: tabellone, w: ultimo resoconto,
-//          b: username del bot, u: chat private [rossi, blu], v: ultimi pulsanti privati }
-export function newRoom(t, c) { return { t, c, s: 0, h: 0, w: 0, b: '', u: [0, 0], v: [0, 0] }; }
+//          b: username del bot, j: codice della sfida, u: chat private [rossi, blu], v: ultimi pulsanti privati }
+export function newRoom(t, c) { return { t, c, s: 0, h: 0, w: 0, b: '', j: '', u: [0, 0], v: [0, 0] }; }
 
 export function readLink(text) {
   const q = new URLSearchParams(text.includes('#') ? text.slice(text.indexOf('#') + 1) : text);
@@ -45,28 +45,35 @@ export function readLink(text) {
   const num = k => (/^\d+$/.test(q.get(k) || '') ? Number(q.get(k)) : 0);
   const room = {
     ...newRoom(t, c), s: Math.min(num('s'), WATCH), h: num('h'), w: num('w'),
-    b: /^\w+$/.test(q.get('bot') || '') ? q.get('bot') : '', u: pair(q.get('u')), v: pair(q.get('v')),
+    b: /^\w+$/.test(q.get('bot') || '') ? q.get('bot') : '', j: /^\w+$/.test(q.get('j') || '') ? q.get('j') : '', u: pair(q.get('u')), v: pair(q.get('v')),
   };
   return { room, game: decode(q) };
 }
 
 export function makeLink(room, g, s = room.s) {
   const q = new URLSearchParams({
-    t: room.t, c: room.c, s, h: room.h, w: room.w, bot: room.b, u: room.u.join('.'), v: room.v.join('.'), ...encode(g),
+    t: room.t, c: room.c, s, h: room.h, w: room.w, bot: room.b, j: room.j, u: room.u.join('.'), v: room.v.join('.'), ...encode(g),
   });
   return `${location.origin}${location.pathname}#${q}`;
 }
 
 // Chi deve agire: chi è di turno o, a partita finita, chi ha perso (chiede la rivincita).
 const active = g => (g.over ? (g.score[0] < g.score[1] ? 0 : 1) : g.turn);
-const playButton = (room, g) => ({ text: `⚽ Gioca: ${g.names[active(g)]}`, url: makeLink(room, g, active(g)) });
-const joinCode = (room, s) => `s${s}_${room.c.slice(1)}`;
-const scoreLine = g => `${g.names[0]} ${g.score[0]} – ${g.score[1]} ${g.names[1]}`;
+const playButton = (room, g) => ({ text: `⚽ ${g.pick ? 'Scegli la squadra' : g.over ? 'Rivincita' : 'Gioca'}: ${g.names[active(g)]}`, url: makeLink(room, g, active(g)) });
+const joinCode = (room, s) => `s${s}_${room.c.slice(1)}${room.j && `_${room.j}`}`;
+const dot = (g, s) => (g.cols[s] === null ? '' : `${COLORS[g.cols[s]].dot} `);
+const scoreLine = g => `${dot(g, 0)}${g.names[0]} ${g.score[0]} – ${g.score[1]} ${dot(g, 1)}${g.names[1]}`;
+
+// Storico tra i due giocatori, se hanno già finito almeno una partita.
+function tally(g) {
+  const [a, b, x, y] = record(g);
+  return a + b ? `Vittorie ${a} – ${b}, gol ${x} – ${y}\n` : '';
+}
 
 function board(room, g) {
   const now = g.over ? 'Partita finita.' : `Tocca a ${g.names[g.turn]}.`;
   return {
-    text: `⚽ ${scoreLine(g)}\n${now} Tocca il pallone per guardare. Lascia fissato questo messaggio: contiene la partita.`,
+    text: `⚽ ${scoreLine(g)}\n${tally(g)}${now} Tocca il pallone per guardare. Lascia fissato questo messaggio: contiene la partita.`,
     entities: [{ type: 'text_link', offset: 0, length: 1, url: makeLink(room, g, WATCH) }],
     link_preview_options: { is_disabled: true },
   };
@@ -80,14 +87,15 @@ function report(room, g) {
     text: `🔔 Sono ${g.names[s]}`, url: `https://t.me/${room.b}?start=${joinCode(room, s)}`,
   })));
   const hint = missing.length ? '\n\n🔔 Per ricevere il tuo pulsante in privato, tocca il tuo nome e poi Avvia.' : '';
-  return { text: `${news(g)}\n${scoreLine(g)}${hint}`, reply_markup: { inline_keyboard: rows } };
+  return { text: `${news(g)}\n${scoreLine(g)}${g.over ? `\n${tally(g).trim()}` : ''}${hint}`, reply_markup: { inline_keyboard: rows } };
 }
 
 function news(g) {
-  if (!g.move) return `Nuova partita! Comincia ${g.names[0]}.`;
+  if (g.pick) return `${g.names[g.start]} lancia la sfida! ${g.names[g.turn]}, scegli formazione e colore.`;
+  if (!g.steps.length) return `Squadre pronte! Comincia ${g.names[g.turn]}.`;
   const name = g.names[g.by];
   const what = {
-    ok: `${name} ha mosso.`, foul: `Fallo di ${name}: colpo annullato.`,
+    ok: g.steps.length > 1 ? `${name} ha fatto ${g.steps.length} colpi.` : `${name} ha mosso.`, foul: `Fallo di ${name}: colpo annullato.`,
     far: `${name} ha tirato da troppo lontano: gol annullato.`, goal: `Gol di ${name}!`, own: `Autogol di ${name}!`,
   }[g.result];
   return `${what} ${g.over ? 'Partita finita.' : `Tocca a ${g.names[g.turn]}!`}`;
@@ -113,9 +121,15 @@ async function writeBoard(room, g) {
   }
 }
 
-export async function startGame(room, g) {
+// Nuova sfida nel gruppo. Se i due si sono già affrontati lì, si conserva lo storico.
+export async function startGame(room, options) {
+  const prev = await fetchGame(room, null);
+  const same = prev && prev.names.join('\n') === newGame(options).names.join('\n');
+  if (!same) Object.assign(room, { j: Date.now().toString(36), u: [0, 0], v: [0, 0] });
+  const g = newGame({ ...options, tally: same ? record(prev) : undefined, i: Math.max(Date.now(), (prev?.i || 0) + 1) });
   await writeBoard(room, g);
   await publish(room, g);
+  return g;
 }
 
 // Manda il pulsante a chi deve agire. Se ha bloccato il bot, si torna al pulsante nel gruppo.
@@ -164,7 +178,7 @@ export const enroll = (room, current) => inTurn(async () => {
   if (!fresh.length) return;
   for (const s of fresh) {
     if (s === active(g)) await sendTurn(room, g);
-    else await call(room.t, 'sendMessage', { chat_id: room.u[s], text: `Giochi con i ${s ? 'Blu 🔵' : 'Rossi 🔴'}. Quando tocca a te, il pulsante arriva qui.` });
+    else await call(room.t, 'sendMessage', { chat_id: room.u[s], text: `Sei ${g.names[s]}. Quando tocca a te, il pulsante arriva qui.` });
   }
   if (room.w) await inGroup(room, 'editMessageText', { message_id: room.w, ...report(room, g) }).catch(() => {});
   await writeBoard(room, g);
@@ -184,6 +198,7 @@ export const publish = (room, g, onRetry = () => {}) => inTurn(async () => {
     }
   };
   await keep(() => fetchGame(room, null));       // l'altro può essersi registrato nel frattempo
+  if (!g.ended) return keep(() => writeBoard(room, g)); // turno in corso: niente messaggi
   await findPlayers(room).catch(() => {});
   const old = room.w, oldTurns = [...room.v], chats = [...room.u];
   room.v = [0, 0];
@@ -209,9 +224,10 @@ export async function fetchGame(room, g) {
     const link = readLink(u);
     if (!link?.game) continue;
     room.h = m.message_id;
+    room.seen = `${link.game.i}.${link.game.n}`; // versione arrivata davvero nel gruppo
     if (newer(g, link.game) === link.game || (link.game.i === g.i && link.game.n === g.n)) {
-      const { w, b, u, v } = link.room;
-      Object.assign(room, { w: w || room.w, b: b || room.b, u, v });
+      const { w, b, j, u, v } = link.room;
+      Object.assign(room, { w: w || room.w, b: b || room.b, j, u, v });
     }
     return newer(g, link.game);
   }
