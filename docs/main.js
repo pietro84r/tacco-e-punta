@@ -80,4 +80,4 @@ function home() {
 const link = readLink(location.hash);
 if (link) enter(link); else home();
 addEventListener('hashchange', () => location.reload());
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
