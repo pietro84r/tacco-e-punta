@@ -1,0 +1,28 @@
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; margin: 0; }
+body { background: #14301f; color: #f4f1e6; font: 16px/1.4 system-ui, sans-serif; }
+#home { max-width: 520px; margin: auto; padding: 24px 18px 40px; }
+h1 { font-size: 28px; line-height: 1.15; margin: 0 0 20px; }
+h2, summary { font-size: 18px; font-weight: 700; margin: 26px 0 8px; }
+summary { cursor: pointer; }
+ol { padding-left: 22px; } li { margin: 16px 0; }
+label { display: block; margin: 10px 0; }
+input, select { display: block; width: 100%; margin-top: 4px; padding: 11px; font: inherit; color: #14301f; background: #f4f1e6; border: 0; border-radius: 8px; }
+button, .btn { display: block; width: 100%; margin: 10px 0; padding: 12px; font: inherit; font-weight: 700; text-align: center; text-decoration: none; color: #14301f; background: #ffd84d; border: 0; border-radius: 8px; cursor: pointer; }
+button:disabled { opacity: .5; }
+:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+.note { opacity: .8; font-size: 14px; }
+#msg { min-height: 1.4em; color: #ffd84d; }
+#game { position: fixed; inset: 0; display: flex; flex-direction: column; overflow: hidden; user-select: none; -webkit-user-select: none; overscroll-behavior: none;
+  padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
+header { display: grid; grid-template-columns: 1fr auto 1fr; gap: 12px; align-items: center; padding: 10px 14px 4px; }
+.name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.name::before { content: ''; display: inline-block; width: 11px; height: 11px; border-radius: 50%; margin-right: 7px; background: var(--c); border: 1px solid #fff; }
+#n1 { text-align: right; }
+#score { font-size: 26px; font-weight: 800; font-variant-numeric: tabular-nums; }
+#status { text-align: center; min-height: 22px; padding: 0 14px 6px; }
+#status.mine { color: #ffd84d; font-weight: 700; }
+#again { width: auto; margin: 4px auto; padding: 8px 22px; }
+#wrap { flex: 1; min-height: 0; position: relative; }
+canvas { position: absolute; inset: 0; margin: auto; touch-action: none; }

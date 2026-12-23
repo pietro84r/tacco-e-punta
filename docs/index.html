@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://api.telegram.org; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#14301f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Punta di dito</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="home" hidden>
+  <h1>Calcio in punta di dito</h1>
+  <section id="saved" hidden><h2>Le tue partite</h2><div id="list"></div></section>
+  <section>
+    <h2>Hai ricevuto un link?</h2>
+    <label>Incolla il link della partita<input id="link" autocomplete="off" autocapitalize="off"></label>
+    <button id="open">Apri la partita</button>
+  </section>
+  <details id="create">
+    <summary>Crea una nuova partita</summary>
+    <ol>
+      <li>Su Telegram apri <b>@BotFather</b>, scrivi <code>/newbot</code> e copia il token.
+        <label>Token del bot<input id="token" type="password" autocomplete="off"></label>
+        <button id="check">Collega il bot</button></li>
+      <li id="step2" hidden>Crea un gruppo Telegram con il tuo avversario, poi aggiungi il bot <b>come amministratore</b>.
+        <a id="add" class="btn" target="_blank" rel="noopener">Aggiungi il bot al gruppo</a>
+        <button id="find">Fatto, trova il gruppo</button></li>
+      <li id="step3" hidden>Scegli i nomi e comincia.
+        <label>Gruppo<select id="group"></select></label>
+        <label>🔴 Rossi (iniziano)<input id="red" maxlength="20" placeholder="Il tuo nome"></label>
+        <label>🔵 Blu<input id="blue" maxlength="20" placeholder="Nome dell'avversario"></label>
+        <button id="start">Crea la partita</button></li>
+    </ol>
+    <p class="note">Usa un bot dedicato solo al gioco: chi è nel gruppo può vederne il token.</p>
+  </details>
+  <p id="msg" role="status"></p>
+</main>
+<div id="game" hidden>
+  <header>
+    <div class="name" id="n0" style="--c:#d7263d"></div>
+    <div id="score"></div>
+    <div class="name" id="n1" style="--c:#1f5fd1"></div>
+  </header>
+  <div id="status" role="status">Carico la partita…</div>
+  <button id="again" hidden>Rivincita</button>
+  <div id="wrap"><canvas id="c"></canvas></div>
+</div>
+<script type="module" src="main.js"></script>
+</body>
+</html>

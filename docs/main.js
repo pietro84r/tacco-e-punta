@@ -1,0 +1,83 @@
+import { newGame } from './state.js';
+import { call, readLink, validToken, findGroups, startGame, makeLink } from './telegram.js';
+import { openGame } from './game.js';
+
+const $ = id => document.getElementById(id);
+const SAVED = 'partite';
+const load = () => { try { return JSON.parse(localStorage.getItem(SAVED)) || {}; } catch { return {}; } };
+
+// Ricorda la partita per riaprirla dall'icona dell'app.
+function remember(room, g) {
+  const all = load();
+  all[`${room.c}/${room.s}`] = { link: makeLink(room, g), title: `${g.names[0]} – ${g.names[1]}`, at: Date.now() };
+  localStorage.setItem(SAVED, JSON.stringify(all));
+}
+
+function enter({ room, game }) {
+  const known = load()[`${room.c}/${room.s}`];
+  $('home').hidden = true; $('game').hidden = false;
+  openGame(room, game, known ? readLink(known.link)?.game : null, remember);
+}
+
+const say = t => { $('msg').textContent = t; };
+// Disattiva il pulsante mentre lavora e mostra gli eventuali errori.
+const on = (id, job) => $(id).addEventListener('click', async () => {
+  $(id).disabled = true; say('');
+  try { await job(); }
+  catch (e) {
+    say(!e.api ? (e instanceof TypeError ? 'Connessione assente: riprova.' : e.message)
+      : e.code === 401 || e.code === 404 ? 'Telegram non riconosce questo token.'
+      : e.code === 409 ? 'Questo bot è già usato da un altro programma: creane uno nuovo.'
+      : /rights|admin/i.test(e.message) ? 'Il bot deve essere amministratore del gruppo, con il permesso di fissare i messaggi.'
+      : `Telegram risponde: ${e.message}`);
+  }
+  $(id).disabled = false;
+});
+
+function home() {
+  $('home').hidden = false;
+  const list = Object.values(load()).sort((x, y) => y.at - x.at);
+  $('saved').hidden = !list.length;
+  $('create').open = !list.length;
+  for (const p of list) {
+    const b = document.createElement('button');
+    b.textContent = p.title;
+    b.onclick = () => { const l = readLink(p.link); if (l) enter(l); };
+    $('list').append(b);
+  }
+  on('open', async () => {
+    const l = readLink($('link').value.trim());
+    if (!l) throw new Error('Link non valido: copialo dal pulsante con il tuo nome nel gruppo.');
+    enter(l);
+  });
+
+  let token = '';
+  on('check', async () => {
+    const t = $('token').value.trim();
+    if (!validToken(t)) throw new Error('Il token ha una forma simile a 123456:ABC… Copialo intero da @BotFather.');
+    const me = await call(t, 'getMe');
+    token = t;
+    $('add').href = `https://t.me/${me.username}?startgroup=gioco&admin=pin_messages+delete_messages`;
+    $('step2').hidden = false;
+    say(`Bot @${me.username} collegato.`);
+  });
+  on('find', async () => {
+    const groups = await findGroups(token);
+    if (!groups.length) throw new Error('Gruppo non trovato. Scrivi /start nel gruppo e riprova.');
+    $('group').replaceChildren(...groups.map(x => new Option(x.title, x.id)));
+    $('step3').hidden = false;
+  });
+  const room = { h: 0, w: 0, s: 0 };
+  on('start', async () => {
+    Object.assign(room, { t: token, c: $('group').value });
+    const g = newGame($('red').value, $('blue').value);
+    await startGame(room, g);
+    remember(room, g);
+    enter({ room, game: g });
+  });
+}
+
+const link = readLink(location.hash);
+if (link) enter(link); else home();
+addEventListener('hashchange', () => location.reload());
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

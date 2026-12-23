@@ -1,0 +1,9 @@
+{
+  "name": "punta-di-dito",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node test/server.js",
+    "test": "node --test test/physics.test.js test/state.test.js test/telegram.test.js"
+  }
+}
