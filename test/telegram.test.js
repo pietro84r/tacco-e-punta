@@ -131,7 +131,7 @@ test('fine partita, rivincita e storico', async () => {
   const won = advance({ ...g, pos, score: [2, 0] }, { p: 9, vx: 0, vy: -5000 });
   await publish(red, won);
   assert.match(last().text, /HA VINTO 🔴 ANNA[^]*Vittorie 1 – 0, gol 3 – 0/);
-  assert.match(groupButtons()[0].text, /Bruno: chiedi la rivincita/);
+  assert.match(groupButtons()[0].text, /Nuova partita/); assert.equal(readLink(groupButtons()[0].url).room.s, WATCH);
   const g2 = await startGame(newRoom(T, '-100'), { names: ['Anna', 'Bruno'], form: 1, color: 2 });
   assert.deepEqual(g2.tally, [1, 0, 3, 0]); assert.match(groupButtons()[0].text, /Bruno: scegli la squadra/);
   const g3 = await startGame(newRoom(T, '-100'), { names: ['Anna', 'Carla'] });
@@ -160,5 +160,5 @@ test('regole nuove: un avviso per azione, con momento della partita e motivo', a
   const pens = { ...x, act: 23, shoot: [2, 0], turn: 1, ended: true };
   let z = pens; for (let k = 0; k < 3; k++) z = advance(z, { p: 20, vx: 0, vy: 1 });
   await publish(red, z);
-  assert.match(last().text, /HA VINTO 🔴 ANNA[^]*0 gol su 3[^]*tiri finali 2 – 0/); assert.match(groupButtons()[0].text, /Bruno: chiedi la rivincita/);
+  assert.match(last().text, /HA VINTO 🔴 ANNA[^]*0 gol su 3[^]*tiri finali 2 – 0/); assert.match(groupButtons()[0].text, /Nuova partita/);
 });

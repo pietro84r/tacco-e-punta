@@ -1,7 +1,7 @@
 import { W, H, GOAL_L, GOAL_R, CORNER, ZONE, BALL, MAX_V, AREA, radius, teamOf, kickoff, createSim, step } from './physics.js';
 import { newGame, choose, advance, newer, record, canMove, moment, EXTRA, SKIP, COLORS } from './state.js';
 import { mountPicker } from './picker.js';
-import { publish, fetchGame, hasPrivate, WATCH } from './telegram.js';
+import { publish, fetchGame, hasPrivate, makeLink, WATCH } from './telegram.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('c'), ctx = canvas.getContext('2d');
@@ -63,7 +63,7 @@ function show() {
   const pens = g.act > EXTRA || (g.act === EXTRA && !g.ended) ? `Tiri finali ${g.shoot[0]} – ${g.shoot[1]}` : moment(g);
   $('tally').textContent = [pens, a + b ? `Vittorie ${a} – ${b}` : ''].filter(Boolean).join(' · ');
   const lost = me !== WATCH && g.over && g.winner !== me;
-  $('again').hidden = !lost;       // la rivincita la chiede chi ha perso
+  $('again').hidden = !g.over;     // la nuova partita può lanciarla chiunque dei due
   $('pick').hidden = true;
   mark(g.over ? -1 : g.turn);
   const mid = g.v === 3 && !g.ended && g.by === me && (g.phase === 'pen' || g.steps.length > 1 || g.last === 'free' || g.last === 'area') && NOW[g.last];
@@ -81,6 +81,7 @@ function show() {
 // Pannello di scelta; next costruisce la nuova versione della partita da inviare.
 function pick(title, taken, next, keeper = true) {
   $('pickTitle').textContent = title;
+  $('pickOk').hidden = false;
   const ready = () => { $('pickOk').disabled = !choice().ready; };
   const choice = mountPicker($('pickBox'), { form: g.forms[me] ?? 0, color: g.cols[me] ?? 1, taken, keeper, onChange: ready });
   $('pick').hidden = false;
@@ -90,6 +91,7 @@ function pick(title, taken, next, keeper = true) {
     $('pickOk').disabled = true;
     lock();
     if (!await send(next(choice()))) return;
+    if (location.hash) history.replaceState(null, '', makeLink(room, g)); // ricaricando resto lo stesso giocatore
     show(); free();
   };
 }
@@ -407,12 +409,29 @@ bar.addEventListener('pointerup', e => {
 });
 $('skip').addEventListener('click', () => { if (myTurn() && g.phase === 'guard') flick(SKIP.p, 0, 0); });
 
+// Il pulsante del gruppo è uguale per tutti: prima chiedo chi è, poi lancia la sfida a suo nome.
 $('again').addEventListener('click', () => {
+  if (busy || !g.over) return;
   $('again').hidden = true;
-  pick('Rivincita: scegli la tua squadra', null, ({ form, color, skill }) => newGame({
+  $('pickTitle').textContent = 'Nuova partita: chi sei?';
+  $('pickOk').hidden = true;
+  $('pickBox').replaceChildren(...[0, 1].map(t => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = g.names[t];
+    b.onclick = () => challenge(t);
+    return b;
+  }));
+  $('pick').hidden = false;
+  controls();
+  resize();
+});
+function challenge(t) {
+  me = room.s = t;
+  pick(`${g.names[t]}, scegli la tua squadra`, null, ({ form, color, skill }) => newGame({
     names: g.names, start: me, form, color, skill, tally: record(g), i: Math.max(Date.now(), g.i + 1),
   }));
-});
+}
 
 // ---------- avvio ----------
 export async function openGame(r, fromLink, known, onSave) {

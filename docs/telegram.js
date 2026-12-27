@@ -60,11 +60,12 @@ export function makeLink(room, g, s = room.s) {
   return `${location.origin}${location.pathname}#${q}`;
 }
 
-// Chi deve agire: chi è di turno o, a partita finita, chi ha perso (chiede la rivincita).
+// Chi deve agire: chi è di turno o, a partita finita, chi ha perso.
 const active = g => (g.over ? 1 - g.winner : g.turn);
 const playButton = (room, g) => {
-  const s = active(g), what = g.pick ? 'scegli la squadra' : g.over ? 'chiedi la rivincita' : 'gioca';
-  return { text: `${dot(g, s)}${g.names[s]}: ${what}`, url: makeLink(room, g, s) };
+  if (g.over) return { text: '⚽ Nuova partita', url: makeLink(room, g, WATCH) }; // vale per entrambi: il gioco chiede chi sei
+  const s = active(g);
+  return { text: `${dot(g, s)}${g.names[s]}: ${g.pick ? 'scegli la squadra' : 'gioca'}`, url: makeLink(room, g, s) };
 };
 const dot = (g, s) => (g.cols[s] === null ? '' : `${COLORS[g.cols[s]].dot} `);
 const scoreLine = g => `${dot(g, 0)}${g.names[0]} ${g.score[0]} – ${g.score[1]} ${dot(g, 1)}${g.names[1]}${g.act > EXTRA ? ` (tiri finali ${g.shoot[0]} – ${g.shoot[1]})` : ''}`;
