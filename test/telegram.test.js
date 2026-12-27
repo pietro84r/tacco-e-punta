@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { FakeTelegram } from './fake.js';
-import { newGame, choose, advance, encode } from '../docs/state.js';
+import { newGame, choose, advance, encode, SKIP } from '../docs/state.js';
 import { startGame, publish, fetchGame, readLink, findGroups, call, newRoom, makeLink, hasPrivate, WATCH } from '../docs/telegram.js';
 
 const T = '123456:abcdefghijklmnopqrstuvwxyz';
@@ -12,15 +12,15 @@ globalThis.fetch = async (url, o) => {
   assert.ok(o.body instanceof URLSearchParams);
   return { json: async () => tg.handle(token, method, Object.fromEntries(o.body)) };
 };
-// Un colpo solo che chiude il turno: palla nell'ultima zona di chi gioca.
+// Regole precedenti, un colpo solo che chiude il turno: palla nell'ultima zona di chi gioca.
 const end = (g, p, vx, vy) => {
   const pos = g.pos.map(x => [...x]); pos[22] = [30, g.turn ? 900 : 100];
   return advance({ ...g, pos }, { p, vx, vy });
 };
-const setup = async () => {
+const setup = async (v = 2) => {
   tg = new FakeTelegram();
   const red = newRoom(T, '-100');
-  let g = await startGame(red, { names: ['Anna', 'Bruno'], form: 0, color: 0 });
+  let g = await startGame(red, { names: ['Anna', 'Bruno'], form: 0, color: 0, v });
   g = choose(g, 1, 1); await publish(red, g);
   return { red, g };
 };
@@ -144,4 +144,21 @@ test('gruppi, token e link sbagliati', async () => {
   await assert.rejects(call(T + 'x', 'getMe'), e => e.code === 401);
   assert.equal(readLink('https://x.it/#t=ciao&c=-1'), null);
   assert.equal(readLink(''), null);
+});
+
+test('regole nuove: un avviso per azione, con momento della partita e motivo', async () => {
+  const { red, g } = await setup(3);
+  assert.match(last().text, /^👉 TOCCA A 🔴 ANNA\n[^]*1° tempo · azione 1 di 5/);
+  const sent = () => tg.log.filter(m => m === 'sendMessage').length, n = sent(), m = { p: 1, vx: 0, vy: 200 };
+  let x = g;
+  for (const move of [m, m, m]) { x = advance(x, move); await publish(red, x); }
+  assert.equal(sent(), n); assert.equal(x.phase, 'guard');
+  x = advance(x, SKIP); await publish(red, x);
+  assert.equal(sent(), n + 1); assert.match(last().text, /^👉 TOCCA A 🔵 BRUNO[^]*Anna ha mancato la palla/);
+  assert.deepEqual(await fetchGame({ ...red }, null), x);
+  assert.ok(groupButtons()[0].url.length < 600, 'link corto');
+  const pens = { ...x, act: 23, shoot: [2, 0], turn: 1, ended: true };
+  let z = pens; for (let k = 0; k < 3; k++) z = advance(z, { p: 20, vx: 0, vy: 1 });
+  await publish(red, z);
+  assert.match(last().text, /HA VINTO 🔴 ANNA[^]*0 gol su 3[^]*tiri finali 2 – 0/); assert.match(groupButtons()[0].text, /Bruno: chiedi la rivincita/);
 });

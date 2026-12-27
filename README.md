@@ -3,15 +3,19 @@
 Calcio da tavolo a turni, sempre a bocce ferme. È una pagina web installabile, senza server: la partita vive in un gruppo Telegram.
 
 ## Regole
-- Trascina indietro una tua pedina, come una fionda, e rilascia. Per annullare, torna vicino al punto di partenza.
-- **Colpi per turno**, secondo la posizione della palla: 3 nella propria metà campo, 2 fino alla linea dei 3/4, 1 oltre. Si possono usare anche senza toccare la palla.
-- Il portiere si muove a mano, come tutti gli altri.
-- **Fallo:** se tocchi un avversario prima della palla, il colpo è annullato e il turno finisce.
+Ispirate alle [regole FISTF](https://fistf.com/wp-content/uploads/2020/02/FISTF-Rules-V.-5.2.pdf) del calcio da tavolo, adattate al gioco a distanza.
+- **Comandi:** tocca una pedina, trascina sul campo per la direzione, poi scorri la barra per la forza e rilascia.
+- **Azione:** si continua finché si tiene la palla, per 6 colpi al massimo e 3 di fila con la stessa pedina. La prima palla mancata è una mossa libera.
+- **Palla persa** se finisce contro un avversario fermo o il portiere, se la si manca, per fallo (avversario toccato prima della palla) o tiro da lontano.
+- **Difesa:** a fine azione chi ha perso palla ha 2 mosse, senza toccare nulla.
+- **Portiere automatico:** riflessi e area di parata, da 1 a 5, si decidono con un allenamento di 5 tiri prima della partita. Nessuna casualità.
 - **Gol:** valido solo se, prima del tiro, la palla era già oltre la linea dei 3/4.
-- I bordi fanno da sponda. Vince chi arriva a 3 gol.
+- **Durata:** due tempi da 5 azioni a testa, vittoria immediata a 3 gol; in parità un'altra azione a testa, poi 3 tiri finali per uno.
 - Prima di ogni partita i due scelgono formazione e colore; i colori uguali o troppo simili sono bloccati.
 
-La guida completa si apre nel gioco con il pulsante (i). Regole e formazioni sono in `docs/physics.js`.
+Le partite iniziate con le regole precedenti finiscono con quelle.
+
+La guida completa si apre nel gioco con il pulsante (i). Fisica e portiere sono in `docs/physics.js`, azioni e tempi in `docs/state.js`, l'allenamento in `docs/training.js`.
 
 ## Pubblicazione su GitHub Pages
 1. Crea un repository **pubblico** e carica questi file.

@@ -77,14 +77,16 @@ function home() {
   const mine = mountPicker($('mine'));
   const room = newRoom('', '');
   on('start', async () => {
+    const { ready, ...team } = mine();
+    if (!ready) throw new Error('Prima allena il portiere: bastano 5 tiri.');
     Object.assign(room, { t: token, c: $('group').value });
-    const g = await startGame(room, { names: [$('red').value, $('blue').value], ...mine() });
+    const g = await startGame(room, { names: [$('red').value, $('blue').value], ...team });
     remember(room, g);
     enter({ room, game: g });
   });
 }
 
-for (const b of document.querySelectorAll('.info')) b.onclick = () => $('guide').showModal();
+for (const b of document.querySelectorAll('.info')) b.onclick = () => { $('guide').showModal(); $('guide').scrollTop = 0; };
 $('guideClose').onclick = () => $('guide').close();
 $('guide').onclick = e => { if (e.target === $('guide')) $('guide').close(); }; // tocco fuori
 

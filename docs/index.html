@@ -45,9 +45,9 @@
 </main>
 <div id="game" hidden>
   <header>
-    <div class="name" id="n0"></div>
+    <div class="side"><div class="name" id="n0"></div><div class="keep" id="k0"></div></div>
     <div id="score"></div>
-    <div class="name" id="n1"></div>
+    <div class="side"><div class="name" id="n1"></div><div class="keep" id="k1"></div></div>
   </header>
   <div id="status" role="status">Carico la partita…</div>
   <div id="wrap">
@@ -57,6 +57,10 @@
       <div id="pickBox"></div>
       <button id="pickOk">Conferma</button>
     </div>
+  </div>
+  <div id="controls">
+    <div id="power" role="slider" aria-label="Forza del colpo" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="fill"></div><span id="powerText"></span></div>
+    <button id="skip" type="button" hidden>Salta</button>
   </div>
   <footer>
     <button id="review" type="button" disabled>↺ Rivedi</button>
@@ -68,24 +72,50 @@
 <dialog id="guide" aria-labelledby="guideTitle">
   <h2 id="guideTitle">Guida di gioco</h2>
   <h3>Come si tira</h3>
-  <p>Trascina indietro una tua pedina, come una fionda, e rilascia. La percentuale indica la forza. Per annullare, torna vicino al punto di partenza.</p>
-  <p>Si gioca sempre a bocce ferme. Anche il portiere si muove a mano.</p>
-  <h3>Quanti colpi hai</h3>
+  <ol>
+    <li><b>Pedina:</b> toccane una con l'anello bianco.</li>
+    <li><b>Direzione:</b> trascina il dito in qualsiasi punto del campo. La freccia segue il dito e puoi correggerla quanto vuoi.</li>
+    <li><b>Forza:</b> fai scorrere il dito sulla barra in basso e rilascia: la pedina parte. Per annullare, torna tutto a sinistra.</li>
+  </ol>
+  <p>Si gioca sempre a bocce ferme e i bordi fanno da sponda.</p>
+  <h3>La tua azione</h3>
+  <p>Continui a giocare finché tieni la palla, per <b>6 colpi</b> al massimo. La perdi se:</p>
   <ul>
-    <li><b>3 colpi</b> con la palla nella tua metà campo</li>
-    <li><b>2 colpi</b> dalla metà campo alla linea tratteggiata avversaria (3/4)</li>
-    <li><b>1 colpo</b> oltre quella linea</li>
+    <li>finisce contro un avversario fermo o il suo portiere;</li>
+    <li>la manchi. La prima volta è una <b>mossa libera</b>: serve anche per piazzare una pedina;</li>
+    <li>tocchi un avversario prima della palla: è fallo e il colpo è annullato;</li>
+    <li>tiri in porta da troppo lontano.</li>
   </ul>
-  <p>Puoi usarli con pedine diverse e anche senza toccare la palla. Se la palla avanza in una zona con meno colpi, quelli rimasti diminuiscono. Sotto il punteggio vedi quanti te ne restano.</p>
+  <p>La stessa pedina può giocare la palla <b>3 volte di fila</b>. Poi deve toccarla un compagno.</p>
+  <h3>Difesa</h3>
+  <p>Finita l'azione, chi ha perso palla ha <b>2 mosse difensive</b>. Non devono toccare né la palla né altre pedine, altrimenti sono annullate. Con <b>Salta</b> ci rinunci. Dopo un gol e a fine tempo non ci sono.</p>
+  <p>Nel rettangolo piccolo davanti alla tua porta puoi fermarti solo giocando la palla.</p>
+  <h3>Portiere</h3>
+  <p>Si tuffa da solo quando arriva un tiro. Le sue capacità, da 1 a 5, si decidono prima della partita con l'allenamento:</p>
+  <ul>
+    <li><b>Riflessi:</b> quanto parte in fretta. Dipendono dalla velocità del tuo tocco.</li>
+    <li><b>Area di parata:</b> quanto lontano arriva. Dipende dalla precisione.</li>
+  </ul>
+  <p>Nell'allenamento tocca il punto della porta in cui sta arrivando la palla. C'è un tiro di prova, poi 5 validi. Chi tocca prima del tiro prende zero. In partita non c'è fortuna: al centro para, i tiri angolati possono entrare.</p>
   <h3>Gol</h3>
-  <p>Vale solo se, prima del tiro, la palla era già oltre la linea tratteggiata avversaria. Altrimenti il tiro è annullato e tocca all'altro. L'autogol vale sempre.</p>
-  <h3>Falli</h3>
-  <p>Se tocchi un avversario prima della palla, il colpo è annullato e il turno finisce.</p>
-  <h3>Partita</h3>
-  <p>I bordi fanno da sponda. Vince chi arriva a 3 gol. Chi perde può chiedere la rivincita, e i due scelgono di nuovo formazione e colore.</p>
+  <p>Vale solo se, prima del tiro, la palla era già oltre la linea tratteggiata avversaria. L'autogol vale sempre.</p>
+  <h3>Durata</h3>
+  <ul>
+    <li>Due tempi da <b>5 azioni a testa</b>. Le squadre si alternano sempre, anche dopo un gol.</li>
+    <li>Chi arriva a <b>3 gol</b> vince subito.</li>
+    <li>In parità: un'altra azione a testa, poi <b>tiri finali</b>, 3 per uno con il numero 10. Se serve si ripete, da più lontano.</li>
+  </ul>
   <h3>Turni</h3>
-  <p>Ogni colpo parte da solo quando tutto è fermo. A fine turno il bot scrive nel gruppo a chi tocca: il pulsante sotto quel messaggio è di chi deve giocare. Per guardare soltanto, tocca il pallone nel messaggio fissato. Con <b>Rivedi</b> riguardi i colpi dell'ultimo turno.</p>
+  <p>Ogni colpo parte da solo quando tutto è fermo. A fine turno il bot scrive nel gruppo a chi tocca: il pulsante sotto quel messaggio è di chi deve giocare. Per guardare soltanto, tocca il pallone nel messaggio fissato. Con <b>Rivedi</b> riguardi l'ultima azione; un tocco sul campo salta alla fine.</p>
+  <p>Chi perde può chiedere la rivincita: si scelgono di nuovo formazione e colore e si allena il portiere.</p>
+  <p class="note">Le partite iniziate prima di queste regole finiscono con quelle vecchie: 3, 2 o 1 colpo per turno e portiere mosso a mano.</p>
   <button id="guideClose" type="button">Ho capito</button>
+</dialog>
+<dialog id="train" aria-labelledby="trainTitle">
+  <h2 id="trainTitle">Allena il portiere</h2>
+  <p id="trainMsg" role="status"></p>
+  <canvas id="trainField"></canvas>
+  <button id="trainGo" type="button"></button>
 </dialog>
 <script type="module" src="main.js"></script>
 </body>

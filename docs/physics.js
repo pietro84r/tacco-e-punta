@@ -49,13 +49,15 @@ export function validMove(m, turn) {
     m.vx * m.vx + m.vy * m.vy > 0 && m.vx * m.vx + m.vy * m.vy <= MAX_V * MAX_V;
 }
 
-export function createSim(pos, move) {
+// opt = null: regole precedenti (portiere mosso a mano).
+// opt = { keep: capacità dei due portieri [riflessi, area] da 1 a 5, mode: 'play' | 'guard' | 'pen' }
+export function createSim(pos, move, opt = null) {
   const b = pos.map(([x, y], i) => ({
-    x, y, vx: 0, vy: 0, r: radius(i), im: invMass(i), f: friction(i),
+    x, y, vx: 0, vy: 0, r: radius(i), im: opt && isKeeper(i) ? 0 : invMass(i), f: friction(i),
   }));
   b[move.p].vx = move.vx / 1000;
   b[move.p].vy = move.vy / 1000;
-  return { b, team: teamOf(move.p), startY: b[BALL].y, touched: false, foul: false, goal: -1, steps: 0, done: false };
+  return { b, opt, p: move.p, alert: [0, 0], lost: false, saved: false, mate: false, team: teamOf(move.p), startY: b[BALL].y, touched: false, foul: false, goal: -1, steps: 0, done: false };
 }
 
 function bounce(o, nx, ny, e) {            // (nx, ny) punta verso l'interno
@@ -93,10 +95,64 @@ function walls(o, isBall) {
   else if (o.y > H - r) { o.y = H - r; bounce(o, 0, -1, e); }
 }
 
+// ---------- portiere automatico ----------
+export const isKeeper = i => i === 0 || i === 11;
+const HOME = [[W / 2, H - 30], [W / 2, 30]];
+const DELAY = [0, 21, 19, 17, 15, 13];     // passi prima di partire, per riflessi da 1 a 5 (120 passi = 1 secondo)
+const REACH = [0, 16, 19, 22, 25, 28];     // spostamento massimo dal centro, per area da 1 a 5
+const DIVE = 2.6, WALK = 1.2;
+
+// Punto in cui la palla passerà davanti al portiere, o null se non è un tiro in porta.
+function shotAt(ball, t) {
+  const line = HOME[t][1], dy = line - ball.y, dir = t === 0 ? 1 : -1;
+  if (ball.vy * dir <= 0 || dy * dir <= 0) return null;
+  const k = dy / ball.vy, x = ball.x + ball.vx * k, dx = x - ball.x;
+  const end = ball.x + ball.vx * ((t === 0 ? H : 0) - ball.y) / ball.vy;
+  if (end < GOAL_L - 15 || end > GOAL_R + 15) return null;
+  const v2 = ball.vx * ball.vx + ball.vy * ball.vy;   // deve avere la forza per arrivare
+  return v2 < 2 * ball.f * Math.sqrt(dx * dx + dy * dy) ? null : x;
+}
+
+// Muove i portieri; true se qualcuno sta ancora tornando al centro.
+function keepers(s, still) {
+  let busy = false;
+  for (const t of [0, 1]) {
+    const k = s.b[t * 11], [reflex, area] = s.opt.keep[t], x = shotAt(s.b[BALL], t);
+    k.vx = 0;
+    if (x !== null) {
+      if (++s.alert[t] <= DELAY[reflex]) continue;
+      const lim = REACH[area], to = Math.max(W / 2 - lim, Math.min(W / 2 + lim, x));
+      k.vx = Math.max(-DIVE, Math.min(DIVE, to - k.x));
+      continue;
+    }
+    s.alert[t] = 0;
+    if (!still || k.x === W / 2) continue;
+    // A bocce ferme torna al centro, ma si ferma se la strada è occupata.
+    const v = Math.max(-WALK, Math.min(WALK, W / 2 - k.x)), nx = k.x + v;
+    if (s.b.some((o, i) => i !== t * 11 && (o.x - nx) * (o.x - nx) + (o.y - k.y) * (o.y - k.y) < (o.r + k.r) * (o.r + k.r))) continue;
+    k.x = nx;
+    busy = true;
+  }
+  return busy;
+}
+
+// Chi ha toccato cosa, prima che l'urto cambi le velocità.
+function contact(s, i, j) {
+  if (s.opt.mode === 'guard') { s.foul = true; return; }
+  if (j === BALL) {
+    const o = s.b[i];
+    if (teamOf(i) === s.team) { s.touched = true; if (i !== s.p) s.mate = true; }
+    else if (isKeeper(i)) s.lost = s.saved = true;
+    else if (o.vx === 0 && o.vy === 0) s.lost = true;   // solo gli avversari fermi prendono palla
+  } else if (!s.touched && teamOf(i) !== teamOf(j)) s.foul = true;
+}
+
 export function step(s) {
   if (s.done) return;
   const b = s.b;
+  const walking = s.opt && keepers(s, s.steps > 0 && b.every((o, i) => isKeeper(i) || (o.vx === 0 && o.vy === 0)));
   for (let i = 0; i <= BALL; i++) {
+    if (s.opt && isKeeper(i)) { b[i].x += b[i].vx; continue; }
     const o = b[i], sp2 = o.vx * o.vx + o.vy * o.vy;
     if (sp2 === 0) continue;
     const sp = Math.sqrt(sp2);
@@ -114,15 +170,18 @@ export function step(s) {
     q.x += nx * over * q.im; q.y += ny * over * q.im;
     const vn = (q.vx - p.vx) * nx + (q.vy - p.vy) * ny;
     if (vn < 0) {
-      const J = -(1 + 0.8) * vn / im;
+      if (s.opt) contact(s, i, j);
+      const J = -(1 + (im > 3 && p.im === 0 ? 0.35 : 0.8)) * vn / im; // il portiere smorza la palla
       p.vx -= J * p.im * nx; p.vy -= J * p.im * ny;
       q.vx += J * q.im * nx; q.vy += J * q.im * ny;
+      if (s.opt) continue;
       if (j === BALL) s.touched = true;
       else if (!s.touched && teamOf(i) !== teamOf(j)) s.foul = true;
     }
   }
   let moving = false;
   for (let i = 0; i <= BALL; i++) {
+    if (s.opt && isKeeper(i)) continue;
     walls(b[i], i === BALL);
     if (b[i].vx !== 0 || b[i].vy !== 0) moving = true;
   }
@@ -130,7 +189,7 @@ export function step(s) {
   if (ball.y < -ball.r) s.goal = 0;        // segna la squadra 0
   else if (ball.y > H + ball.r) s.goal = 1;
   s.steps++;
-  if (!moving || s.foul || s.goal >= 0 || s.steps >= MAX_STEPS) s.done = true;
+  if ((!moving && !walking && s.steps > 1) || s.foul || s.goal >= 0 || s.steps >= MAX_STEPS) s.done = true;
 }
 
 const round = v => Math.round(v * 10) / 10; // decimi: entrano in un link
@@ -153,4 +212,36 @@ export function play(pos, move, score, forms, zone) {
   const s = createSim(pos, move);
   while (!s.done) step(s);
   return outcome(s, pos, score, forms, zone);
+}
+
+// ---------- regole ispirate al Subbuteo ----------
+export const AREA = { l: 200, r: 480, d: 80 }; // area del portiere: vietato fermarci una propria pedina senza giocare la palla
+const inArea = (team, [x, y]) => x > AREA.l && x < AREA.r && (team === 0 ? y > H - AREA.d : y < AREA.d);
+
+// Esiti: ok, miss (palla non toccata), lost (presa da un avversario), saved, area, foul, far, goal, own;
+// in difesa guard o void (annullata); nei tiri finali in o out.
+export function play3(pos, move, opt) {
+  const s = createSim(pos, move, opt);
+  while (!s.done) step(s);
+  const back = result => ({ result, pos, mate: false });
+  if (opt.mode === 'pen') return back(!s.foul && s.goal === s.team ? 'in' : 'out');
+  const guard = opt.mode === 'guard';
+  if (s.foul) return back(guard ? 'void' : 'foul');
+  if (s.goal === s.team) return back((s.team === 0 ? s.startY <= ZONE : s.startY >= H - ZONE) ? 'goal' : 'far');
+  if (s.goal >= 0) return back('own');
+  const next = s.b.map(o => [round(o.x), round(o.y)]);
+  if (!s.touched && inArea(s.team, next[move.p]) && !inArea(s.team, pos[move.p])) return back(guard ? 'void' : 'area');
+  return { result: guard ? 'guard' : !s.touched ? 'miss' : s.saved ? 'saved' : s.lost ? 'lost' : 'ok', pos: next, mate: s.mate };
+}
+
+// Tiri finali: palla e tiratore (il numero 10) in tre punti diversi, più lontani a ogni giro; gli altri a lato.
+export function penalty(team, round, k) {
+  const y = 190 + Math.min(round, 6) * 25, x = [340, 220, 460][k];
+  const pos = Array.from({ length: BALL + 1 }, (_, i) => [i < 11 ? 30 : W - 30, 430 + (i % 11) * 42]);
+  const place = ([a, b]) => (team === 0 ? [a, b] : [W - a, H - b]);
+  if (team === 1) pos.forEach((p, i) => { pos[i] = [W - p[0], H - p[1]]; });
+  pos[0] = [...HOME[0]]; pos[11] = [...HOME[1]];
+  pos[team * 11 + 9] = place([x, y + 60]);
+  pos[BALL] = place([x, y]);
+  return pos;
 }

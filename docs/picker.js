@@ -1,6 +1,7 @@
 // Scelta di formazione e colore, con anteprima della propria metà campo.
 import { FORMATIONS, W, H } from './physics.js';
 import { COLORS, clash } from './state.js';
+import { train } from './training.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
 const make = (tag, attrs = {}, ns) => {
@@ -10,7 +11,8 @@ const make = (tag, attrs = {}, ns) => {
 };
 
 // taken = colore dell'avversario (non selezionabile, come quelli troppo simili)
-export function mountPicker(box, { form = 0, color = 0, taken = null } = {}) {
+export function mountPicker(box, { form = 0, color = 0, taken = null, keeper = true, onChange = () => {} } = {}) {
+  let skill = null;
   const free = c => taken === null || !clash(c, taken);
   if (!free(color)) color = COLORS.findIndex((_, c) => free(c));
   const preview = make('svg', { viewBox: `0 ${H / 2} ${W} ${H / 2}`, class: 'preview', 'aria-hidden': 'true' }, SVG);
@@ -29,13 +31,22 @@ export function mountPicker(box, { form = 0, color = 0, taken = null } = {}) {
     b.onclick = () => { color = k; paint(); };
     colors.append(b);
   });
+  const drill = make('button', { type: 'button', class: 'drill' });
+  drill.textContent = '🧤 Allena il portiere (5 tiri)';
+  drill.onclick = async () => {
+    skill = await train(COLORS[color].hex);
+    if (!skill) return;
+    drill.disabled = true;
+    drill.textContent = `🧤 Riflessi ${skill[0]} · Area di parata ${skill[1]}`;
+    onChange();
+  };
   function paint() {
     [...forms.children].forEach((b, k) => b.setAttribute('aria-pressed', k === form));
     [...colors.children].forEach((b, k) => b.setAttribute('aria-pressed', k === color));
     preview.replaceChildren(...[[340, 970], ...FORMATIONS[form][1]].map(([cx, cy], k) =>
       make('circle', { cx, cy, r: k ? 20 : 26, fill: COLORS[color].hex, stroke: COLORS[color].ink, 'stroke-width': 3 }, SVG)));
   }
-  box.replaceChildren(preview, forms, colors);
+  box.replaceChildren(preview, forms, colors, ...(keeper ? [drill] : []));
   paint();
-  return () => ({ form, color });
+  return () => ({ form, color, skill: skill || undefined, ready: !keeper || !!skill });
 }

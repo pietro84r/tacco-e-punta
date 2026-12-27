@@ -1,28 +1,38 @@
-import { W, H, GOAL_L, GOAL_R, CORNER, ZONE, BALL, MAX_V, radius, teamOf, kickoff, createSim, step } from './physics.js';
-import { newGame, choose, advance, newer, record, COLORS } from './state.js';
+import { W, H, GOAL_L, GOAL_R, CORNER, ZONE, BALL, MAX_V, AREA, radius, teamOf, kickoff, createSim, step } from './physics.js';
+import { newGame, choose, advance, newer, record, canMove, moment, EXTRA, SKIP, COLORS } from './state.js';
 import { mountPicker } from './picker.js';
 import { publish, fetchGame, hasPrivate, WATCH } from './telegram.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('c'), ctx = canvas.getContext('2d');
 const MX = 20, MY = 44;           // margini attorno al campo
-const PULL = 220, MIN_PULL = 22;  // trascinamento per la forza massima / per annullare
+const MIN_POWER = 0.04;           // sotto questa forza il colpo è annullato
 
 let room = null, g = null, me = 0; // gruppo, partita, la mia squadra
 let pos = kickoff(0);              // posizioni disegnate
-let aim = null, party = null, busy = true, scale = 1, save = () => {};
+let aim = null;                    // pedina scelta: { p, ux, uy (direzione sullo schermo), f (forza da 0 a 1) }
+let  party = null, busy = true, scale = 1, save = () => {};
 const pendingKey = () => `colpo:${room.c}/${me}`;
 const wait = ms => new Promise(r => setTimeout(r, ms));
+let replay = null;                 // mentre si rivede un'azione: { skip, stop } (un tocco sul campo salta alla fine)
+const pause = ms => (replay?.skip ? null : Promise.race([wait(ms), new Promise(r => { if (replay) replay.stop = r; })]));
 const myTurn = () => g && !busy && !g.over && !g.pick && g.turn === me;
 const look = t => COLORS[g?.cols[t] ?? t];
-const free = () => { busy = false; $('review').disabled = !g.steps.length; draw(); };
-const lock = () => { busy = true; $('review').disabled = true; };
+const free = () => { busy = false; $('review').disabled = !g.steps.length; controls(); draw(); };
+const lock = () => { busy = true; aim = null; $('review').disabled = true; controls(); };
 
 // ---------- testo ----------
 const EVENTS = {
   foul: ['Fallo: hai toccato prima l\'avversario', 'Fallo dell\'avversario'],
   far: ['Tiro da troppo lontano: gol annullato', 'Gol avversario annullato: tiro da lontano'],
   goal: ['Gol!', 'Gol dell\'avversario'], own: ['Autogol', 'Autogol dell\'avversario'],
+  lost: ['Palla persa', 'Palla recuperata'], saved: ['Tiro parato', 'Il tuo portiere ha parato!'],
+  miss: ['Palla mancata', 'L\'avversario ha mancato la palla'], limit: ['Hai finito i 6 colpi', 'L\'avversario ha finito i colpi'],
+};
+// Cosa è appena successo a chi sta ancora giocando il suo turno.
+const NOW = {
+  free: 'Mossa libera usata', area: 'Vietato fermarsi davanti alla porta', void: 'Mossa annullata: hai toccato qualcosa',
+  in: 'Gol!', out: 'Niente gol',
 };
 function status(text, mine = false) { $('status').textContent = text; $('status').className = mine ? 'mine' : ''; }
 // Evidenzia in alto il nome di chi deve giocare.
@@ -33,6 +43,16 @@ function header(score) {
     $(`n${t}`).style.setProperty('--c', g.cols[t] === null ? 'transparent' : look(t).hex);
   }
   $('score').textContent = `${score[0]} – ${score[1]}`;
+  for (const t of [0, 1]) {
+    const k = g.v === 3 && g.keep[t];
+    $(`k${t}`).textContent = k ? `🧤 riflessi ${k[0]} · area ${k[1]}` : '';
+  }
+}
+// Cosa deve fare chi è di turno.
+function task() {
+  if (g.phase === 'guard') return `DIFENDI: ${g.left === 1 ? '1 mossa' : `${g.left} mosse`}, senza toccare nulla`;
+  if (g.phase === 'pen') return `TIRI FINALI: ${shots(g.left)}`;
+  return `TOCCA A TE: ${shots(g.left)}`;
 }
 const shots = n => `${n} ${n === 1 ? 'colpo' : 'colpi'} ${'●'.repeat(n)}`;
 
@@ -40,27 +60,32 @@ function show() {
   pos = g.pos;
   header(g.score);
   const [a, b] = record(g);
-  $('tally').textContent = a + b ? `Vittorie ${a} – ${b}` : '';
-  const lost = me !== WATCH && g.over && g.score[me] < g.score[1 - me];
+  const pens = g.act > EXTRA || (g.act === EXTRA && !g.ended) ? `Tiri finali ${g.shoot[0]} – ${g.shoot[1]}` : moment(g);
+  $('tally').textContent = [pens, a + b ? `Vittorie ${a} – ${b}` : ''].filter(Boolean).join(' · ');
+  const lost = me !== WATCH && g.over && g.winner !== me;
   $('again').hidden = !lost;       // la rivincita la chiede chi ha perso
   $('pick').hidden = true;
   mark(g.over ? -1 : g.turn);
-  const ev = me !== WATCH && EVENTS[g.result]?.[g.by === me ? 0 : 1];
-  const pre = ev ? `${ev}. ` : '', mine = g.turn === me;
-  if (g.over) status(me === WATCH ? `Ha vinto ${g.names[g.score[0] > g.score[1] ? 0 : 1]}` : lost ? 'Hai perso' : 'Hai vinto!', true);
+  const mid = g.v === 3 && !g.ended && g.by === me && (g.phase === 'pen' || g.steps.length > 1 || g.last === 'free' || g.last === 'area') && NOW[g.last];
+  const ev = me !== WATCH && (mid || EVENTS[g.result]?.[g.by === me ? 0 : 1]);
+  const pre = ev ? `${ev}${ev.endsWith('!') ? '' : '.'} ` : '', mine = g.turn === me;
+  if (g.over) status(me === WATCH ? `Ha vinto ${g.names[g.winner]}` : lost ? 'Hai perso' : 'Hai vinto!', true);
   else if (g.pick) {
     status(mine ? `${g.names[g.start]} ti sfida: TOCCA A TE` : `Aspetta: ${g.names[g.turn]} deve scegliere la squadra`, mine);
-    if (mine) pick('Scegli la tua squadra', g.cols[g.start], ({ form, color }) => choose(g, form, color));
-  } else status(pre + (mine ? `TOCCA A TE: ${shots(g.left)}` : `${me === WATCH ? 'Stai guardando. ' : 'Aspetta: '}tocca a ${g.names[g.turn]}`), mine);
+    if (mine) pick('Scegli la tua squadra', g.cols[g.start], ({ form, color, skill }) => choose(g, form, color, skill), g.v === 3);
+  } else status(pre + (mine ? task() : `${me === WATCH ? 'Stai guardando. ' : 'Aspetta: '}tocca a ${g.names[g.turn]}`), mine);
+  controls();
   resize();
 }
 
 // Pannello di scelta; next costruisce la nuova versione della partita da inviare.
-function pick(title, taken, next) {
+function pick(title, taken, next, keeper = true) {
   $('pickTitle').textContent = title;
-  const choice = mountPicker($('pickBox'), { form: g.forms[me] ?? 0, color: g.cols[me] ?? 1, taken });
+  const ready = () => { $('pickOk').disabled = !choice().ready; };
+  const choice = mountPicker($('pickBox'), { form: g.forms[me] ?? 0, color: g.cols[me] ?? 1, taken, keeper, onChange: ready });
   $('pick').hidden = false;
-  $('pickOk').disabled = false;
+  controls();
+  ready();
   $('pickOk').onclick = async () => {
     $('pickOk').disabled = true;
     lock();
@@ -70,8 +95,8 @@ function pick(title, taken, next) {
 }
 
 // ---------- movimento ----------
-function animate(from, move) {
-  const s = createSim(from, move);
+function animate(from, move, opt) {
+  const s = createSim(from, move, opt);
   let last = performance.now(), acc = 0, raf = 0;
   return new Promise(resolve => {
     const paint = () => { pos = s.b.map(o => [o.x, o.y]); draw(); };
@@ -92,7 +117,7 @@ function animate(from, move) {
     };
     document.addEventListener('visibilitychange', hidden);
     raf = requestAnimationFrame(frame);
-    hidden();
+    if (replay?.skip) conclude(); else { if (replay) replay.stop = conclude; hidden(); }
   });
 }
 
@@ -112,12 +137,14 @@ async function send(next) {
 }
 
 async function flick(p, vx, vy) {
+  const next = advance(g, { p, vx, vy });
+  if (!next) return;
   lock();
-  const next = advance(g, { p, vx, vy }), step = next.steps.at(-1);
+  const step = next.steps.at(-1);
   // Salvato subito: se chiudi adesso il colpo vale lo stesso e parte alla riapertura.
   localStorage.setItem(pendingKey(), JSON.stringify({ i: next.i, n: next.n, move: step.move }));
   status('');
-  await animate(step.from, step.move);
+  if (step.result !== 'skip') await animate(step.from, step.move, step.opt);
   const sent = send(next);         // tutto fermo: la mossa parte da sola
   await celebrate(next, step);
   if (!await sent) return;
@@ -129,15 +156,19 @@ async function playSteps(steps) {
   $('again').hidden = true;
   $('pick').hidden = true;
   header(g.base);
+  replay = { skip: false, stop: null };
   for (const [k, step] of steps.entries()) {
+    if (step.result === 'skip') continue;
     const left = g.steps.length > 1 ? ` (${g.steps.indexOf(step) + 1} di ${g.steps.length})` : '';
-    status(`Colpo di ${g.names[g.by]}${left}`);
+    status(`${step.opt?.mode === 'guard' ? 'Difesa' : 'Colpo'} di ${g.names[g.by]}${left} · tocca per saltare`);
     pos = step.from; draw();
-    await wait(k ? 350 : 500);
-    await animate(step.from, step.move);
+    await pause(k ? 350 : 500);
+    await animate(step.from, step.move, step.opt);
     await celebrate(g, step);
-    if (step.result === 'foul' || step.result === 'far') await wait(700);
+    if (step.result === 'in' || step.result === 'out') status(step.result === 'in' ? 'Gol!' : 'Niente gol');
+    if (['foul', 'far', 'void', 'area', 'saved', 'in', 'out'].includes(step.result)) await pause(700);
   }
+  replay = null;
 }
 
 // Coriandoli e scritta per chi ha segnato.
@@ -248,7 +279,8 @@ function draw() {
   ctx.beginPath(); ctx.roundRect(0, 0, W, H, CORNER);
   ctx.moveTo(0, H / 2); ctx.lineTo(W, H / 2);
   ctx.moveTo(W / 2 + 75, H / 2); ctx.arc(W / 2, H / 2, 75, 0, 7);
-  ctx.rect(170, 0, 340, 130); ctx.rect(170, H - 130, 340, 130);
+  ctx.rect(140, 0, 400, 150); ctx.rect(140, H - 150, 400, 150);
+  if (g?.v === 3) for (const y of [0, H - AREA.d]) ctx.rect(AREA.l, y, AREA.r - AREA.l, AREA.d);
   ctx.stroke();
   ctx.setLineDash([12, 12]); ctx.lineWidth = 2;
   ctx.beginPath();
@@ -261,7 +293,7 @@ function draw() {
   pos.forEach((p, i) => {
     const [x, y] = view(p), r = radius(i), t = teamOf(i);
     ctx.fillStyle = '#0003'; ctx.beginPath(); ctx.arc(x + 2, y + 4, r, 0, 7); ctx.fill();
-    if (canPlay && t === me) {     // anello attorno alle pedine che puoi muovere
+    if (canPlay && canMove(g, i)) {     // anello attorno alle pedine che puoi muovere
       ctx.strokeStyle = '#fff'; ctx.lineWidth = 2.5;
       ctx.beginPath(); ctx.arc(x, y, r + 5, 0, 7); ctx.stroke();
     }
@@ -277,60 +309,108 @@ function draw() {
 
   if (party) drawParty();
   if (aim) {
-    const [x, y] = view(pos[aim.p]), len = Math.hypot(aim.dx, aim.dy);
-    if (len < MIN_PULL) return;
-    const f = Math.min(len, PULL) / PULL, ux = -aim.dx / len, uy = -aim.dy / len, r = radius(aim.p);
-    const ex = x + ux * (r + 160 * f), ey = y + uy * (r + 160 * f);
-    ctx.strokeStyle = ctx.fillStyle = `hsl(${60 - 60 * f} 100% 60%)`; ctx.lineWidth = 8; ctx.lineCap = 'round';
-    ctx.beginPath(); ctx.moveTo(x + ux * r, y + uy * r); ctx.lineTo(ex, ey); ctx.stroke(); ctx.lineCap = 'butt';
+    const [x, y] = view(pos[aim.p]), { ux, uy, f } = aim, r = radius(aim.p), len = 70 + 130 * f;
+    ctx.strokeStyle = '#ffd84d'; ctx.lineWidth = 6;
+    ctx.beginPath(); ctx.arc(x, y, r + 6, 0, 7); ctx.stroke();
+    const ex = x + ux * (r + len), ey = y + uy * (r + len);
+    ctx.strokeStyle = ctx.fillStyle = f ? heat(f) : '#fff'; ctx.lineWidth = 8; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(x + ux * (r + 8), y + uy * (r + 8)); ctx.lineTo(ex, ey); ctx.stroke(); ctx.lineCap = 'butt';
     ctx.beginPath(); ctx.moveTo(ex + ux * 20, ey + uy * 20);
     ctx.lineTo(ex - uy * 14, ey + ux * 14); ctx.lineTo(ex + uy * 14, ey - ux * 14); ctx.fill();
-    // Forza in percentuale, sempre dentro il campo.
-    const tx = Math.max(60, Math.min(W - 60, ex + ux * 60)), ty = Math.max(30, Math.min(H - 30, ey + uy * 50));
-    ctx.font = '800 40px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.lineWidth = 8; ctx.lineJoin = 'round'; ctx.strokeStyle = '#14301f'; ctx.fillStyle = '#fff';
-    const label = `${Math.round(f * 100)}%`;
-    ctx.strokeText(label, tx, ty); ctx.fillText(label, tx, ty);
   }
 }
+const heat = f => `hsl(${60 - 60 * f} 100% 60%)`;
 
-// ---------- comandi: trascina indietro come una fionda e rilascia ----------
+// ---------- comandi, fase 1: tocca una pedina, poi trascina ovunque per girare la freccia ----------
 const point = e => {
   const b = canvas.getBoundingClientRect();
   return [(e.clientX - b.left) / scale - MX, (e.clientY - b.top) / scale - MY];
 };
-canvas.addEventListener('pointerdown', e => {
-  if (aim || !myTurn()) return;
-  const [x, y] = point(e);
-  let best = -1, bd = Infinity;
-  for (let i = me * 11; i < me * 11 + 11; i++) {
+function pawnAt(x, y) {
+  let best = -1, bd = 18;
+  for (let i = 0; i < BALL; i++) {
+    if (!canMove(g, i)) continue;
     const [px, py] = view(pos[i]), d = Math.hypot(px - x, py - y) - radius(i);
     if (d < bd) { bd = d; best = i; }
   }
-  if (bd > 18) return;
+  return best;
+}
+const select = p => { aim = { p, ux: 0, uy: -1, f: 0 }; controls(); draw(); };
+let touch = null;                 // dito sul campo: { id, x, y, over: pedina sotto il dito, moved }
+canvas.addEventListener('pointerdown', e => {
+  if (replay) { replay.skip = true; replay.stop?.(); return; }
+  if (touch || pull || !myTurn()) return;
+  const [x, y] = point(e), over = pawnAt(x, y);
+  if (!aim && over < 0) return;
   canvas.setPointerCapture(e.pointerId);
-  aim = { p: best, x, y, dx: 0, dy: 0 };
+  touch = { id: e.pointerId, x, y, over, moved: false };
+  if (!aim) select(over);
+  else if (over < 0) turn(x, y);
 });
 canvas.addEventListener('pointermove', e => {
-  if (!aim) return;
+  if (touch?.id !== e.pointerId || !aim) return;
   const [x, y] = point(e);
-  aim.dx = x - aim.x; aim.dy = y - aim.y;
+  if (!touch.moved && Math.hypot(x - touch.x, y - touch.y) * scale < 10) return;
+  touch.moved = true;
+  turn(x, y);
+});
+function turn(x, y) {
+  const [px, py] = view(pos[aim.p]), dx = x - px, dy = y - py, d = Math.hypot(dx, dy);
+  if (d < radius(aim.p)) return;
+  aim.ux = dx / d; aim.uy = dy / d;
   draw();
+}
+canvas.addEventListener('pointercancel', () => { touch = null; });
+canvas.addEventListener('pointerup', e => {
+  if (touch?.id !== e.pointerId) return;
+  if (aim && !touch.moved && touch.over >= 0 && touch.over !== aim.p) select(touch.over); // tocco su un'altra pedina
+  touch = null;
 });
-canvas.addEventListener('pointercancel', () => { aim = null; draw(); });
-canvas.addEventListener('pointerup', () => {
-  if (!aim) return;
-  const { p, dx, dy } = aim, len = Math.hypot(dx, dy);
-  aim = null;
-  if (len < MIN_PULL) return draw();
-  const v = (Math.min(len, PULL) / PULL) * (MAX_V - 2), s = flip() ? 1 : -1;
-  flick(p, Math.round(s * dx / len * v), Math.round(s * dy / len * v));
+
+// ---------- fase 2: fai scorrere il dito sulla barra, al rilascio la pedina parte ----------
+const bar = $('power'), EDGE = 30; // margine: 0 e 100% si raggiungono prima del bordo dello schermo
+let pull = null;
+function controls() {
+  const mine = !!myTurn(), on = mine && !!aim, f = aim?.f || 0;
+  $('controls').hidden = me === WATCH || !$('pick').hidden;
+  $('skip').hidden = !(mine && g.phase === 'guard');
+  bar.classList.toggle('off', !on);
+  bar.setAttribute('aria-disabled', !on);
+  bar.setAttribute('aria-valuenow', Math.round(f * 100));
+  $('fill').style.transform = `scaleX(${f})`;
+  $('fill').style.background = heat(f);
+  $('powerText').textContent = !mine ? '' : !aim ? 'Tocca una pedina' : pull ? (f < MIN_POWER ? 'Annulla' : `${Math.round(f * 100)}%`) : 'Scorri per la forza →';
+}
+bar.addEventListener('pointerdown', e => {
+  if (pull || touch || !aim || !myTurn()) return;
+  bar.setPointerCapture(e.pointerId);
+  pull = { id: e.pointerId, x: e.clientX, moved: false };
+  controls();
 });
+bar.addEventListener('pointermove', e => {
+  if (pull?.id !== e.pointerId || !aim) return;
+  if (!pull.moved && Math.abs(e.clientX - pull.x) < 8) return; // un tocco per sbaglio non tira
+  pull.moved = true;
+  const b = bar.getBoundingClientRect(), f = Math.max(0, Math.min(1, (e.clientX - b.left - EDGE) / (b.width - 2 * EDGE)));
+  aim.f = f < MIN_POWER ? 0 : f;
+  controls(); draw();
+});
+const drop = () => { pull = null; if (aim) aim.f = 0; controls(); draw(); };
+bar.addEventListener('pointercancel', drop);
+bar.addEventListener('pointerup', e => {
+  if (pull?.id !== e.pointerId) return;
+  const shot = aim;
+  pull = null;
+  if (!shot?.f) return drop();
+  const v = shot.f * (MAX_V - 2), s = flip() ? -1 : 1;
+  flick(shot.p, Math.round(s * shot.ux * v), Math.round(s * shot.uy * v));
+});
+$('skip').addEventListener('click', () => { if (myTurn() && g.phase === 'guard') flick(SKIP.p, 0, 0); });
 
 $('again').addEventListener('click', () => {
   $('again').hidden = true;
-  pick('Rivincita: scegli la tua squadra', null, ({ form, color }) => newGame({
-    names: g.names, start: me, form, color, tally: record(g), i: Math.max(Date.now(), g.i + 1),
+  pick('Rivincita: scegli la tua squadra', null, ({ form, color, skill }) => newGame({
+    names: g.names, start: me, form, color, skill, tally: record(g), i: Math.max(Date.now(), g.i + 1),
   }));
 });
 
