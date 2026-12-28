@@ -9,7 +9,7 @@ Ispirate alle [regole FISTF](https://fistf.com/wp-content/uploads/2020/02/FISTF-
 - **Palla persa** se la para il portiere avversario, se la si manca, per fallo (avversario toccato prima della palla) o tiro da lontano.
 - **Difesa:** a fine azione chi ha perso palla ha 2 mosse, senza toccare nulla.
 - **Portiere automatico:** riflessi e area di parata, da 1 a 5, si decidono con un allenamento di 5 tiri prima della partita. Nessuna casualità.
-- **Gol:** valido solo se, prima del tiro, la palla era già oltre la linea dei 3/4.
+- **Gol:** valido solo se, prima del tiro, la palla era tutta nella zona tiro (la fascia gialla davanti alla porta avversaria). La pedina può partire da qualsiasi punto.
 - **Durata:** due tempi da 5 azioni a testa, vittoria immediata a 3 gol; in parità un'altra azione a testa, poi 3 tiri finali per uno.
 - Prima di ogni partita i due scelgono formazione e colore; i colori uguali o troppo simili sono bloccati.
 

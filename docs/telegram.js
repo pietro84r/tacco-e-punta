@@ -106,7 +106,7 @@ function news(g) {
     lost: `${name} ha perso palla.`, saved: `Parata del portiere di ${other}!`, miss: `${name} ha mancato la palla all'ultimo colpo.`,
     limit: `${name} ha finito i colpi.`,
     ok: g.steps.length > 1 ? `${name} ha fatto ${g.steps.length} colpi.` : `${name} ha mosso.`, foul: `Fallo di ${name}: colpo annullato.`,
-    far: `${name} ha tirato da troppo lontano: gol annullato.`, goal: `Gol di ${name}!`, own: `Autogol di ${name}!`,
+    far: `${name} ha tirato con la palla fuori dalla zona tiro: gol annullato.`, goal: `Gol di ${name}!`, own: `Autogol di ${name}!`,
   }[g.result];
   return what;
 }

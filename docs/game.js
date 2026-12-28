@@ -1,5 +1,5 @@
 import { W, H, GOAL_L, GOAL_R, CORNER, ZONE, BALL, MAX_V, AREA, radius, teamOf, kickoff, createSim, step } from './physics.js';
-import { newGame, choose, advance, newer, record, canMove, moment, encode, decode, HALF, EXTRA, SKIP, COLORS } from './state.js';
+import { newGame, choose, advance, newer, record, canMove, canScore, moment, encode, decode, HALF, EXTRA, SKIP, COLORS } from './state.js';
 import { mountPicker } from './picker.js';
 import { publish, fetchGame, hasPrivate, makeLink, WATCH } from './telegram.js';
 
@@ -11,6 +11,7 @@ const MIN_POWER = 0.04;           // sotto questa forza il colpo è annullato
 let solo = false;                  // prova: gioco per entrambe le squadre, senza Telegram
 let room = null, g = null, me = 0; // gruppo, partita, la mia squadra
 let pos = kickoff(0);              // posizioni disegnate
+let stamp = false;                 // scritta "gol annullato" sul campo
 let aim = null;                    // pedina scelta: { p, ux, uy (direzione sullo schermo), f (forza da 0 a 1) }
 let  party = null, busy = true, scale = 1, save = () => {};
 const pendingKey = () => `colpo:${room.c}/${me}`;
@@ -25,7 +26,7 @@ const lock = () => { busy = true; aim = null; $('review').disabled = true; contr
 // ---------- testo ----------
 const EVENTS = {
   foul: ['Fallo: hai toccato prima l\'avversario', 'Fallo dell\'avversario'],
-  far: ['Tiro da troppo lontano: gol annullato', 'Gol avversario annullato: tiro da lontano'],
+  far: ['Gol annullato: palla fuori dalla zona tiro', 'Gol avversario annullato: palla fuori dalla zona tiro'],
   goal: ['Gol!', 'Gol dell\'avversario'], own: ['Autogol', 'Autogol dell\'avversario'],
   lost: ['Palla persa', 'Palla recuperata'], saved: ['Tiro parato', 'Il tuo portiere ha parato!'],
   miss: ['Ultimo colpo a vuoto', 'L\'avversario ha sbagliato l\'ultimo colpo'], limit: ['Hai finito i 6 colpi', 'L\'avversario ha finito i colpi'],
@@ -189,13 +190,20 @@ async function playSteps(steps) {
     await animate(step.from, step.move, step.opt);
     await celebrate(g, step);
     if (step.result === 'in' || step.result === 'out') status(step.result === 'in' ? 'Gol!' : 'Niente gol');
-    if (['foul', 'far', 'void', 'area', 'saved', 'in', 'out'].includes(step.result)) await pause(700);
+    if (['foul', 'void', 'area', 'saved', 'in', 'out'].includes(step.result)) await pause(700);
   }
   replay = null;
 }
 
 // Coriandoli e scritta per chi ha segnato.
 async function celebrate(game, step) {
+  if (step.result === 'far') {
+    status('Gol annullato: palla fuori dalla zona tiro');
+    stamp = true; draw();
+    await pause(1800);
+    stamp = false; draw();
+    return;
+  }
   if (step.result !== 'goal' && step.result !== 'own') return;
   const team = step.result === 'goal' ? game.by : 1 - game.by;
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -288,6 +296,22 @@ function resize() {
   draw();
 }
 
+// Zona da cui vale il gol di chi sta attaccando: gialla accesa quando la palla ci è dentro.
+function shootingZone() {
+  if (!g || g.over || g.pick || g.phase !== 'attack') return;
+  const team = busy ? (g.ended && g.by >= 0 ? g.by : g.turn) : g.turn, top = team === (flip() ? 1 : 0), on = !busy && canScore(g);
+  ctx.save();
+  ctx.beginPath(); ctx.roundRect(0, 0, W, H, CORNER); ctx.clip();
+  ctx.fillStyle = on ? '#ffd84d8c' : '#ffd84d47';
+  ctx.fillRect(0, top ? 0 : H - ZONE, W, ZONE);
+  ctx.fillStyle = '#ffd84d';
+  ctx.fillRect(0, (top ? ZONE : H - ZONE) - 3, W, 6);
+  ctx.restore();
+  ctx.fillStyle = on ? '#fff' : '#ffe98f'; ctx.font = `800 ${on ? 38 : 28}px system-ui`;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(on ? 'PUOI TIRARE' : 'ZONA TIRO: porta qui la palla', W / 2, top ? ZONE + 24 : H - ZONE - 24);
+}
+
 function draw() {
   const k = canvas.width / (W + 2 * MX);
   ctx.setTransform(k, 0, 0, k, MX * k, MY * k);
@@ -298,6 +322,7 @@ function draw() {
   ctx.fillStyle = '#ffffff0d';
   for (let y = 0; y < H; y += 200) ctx.fillRect(0, y, W, 100);
   ctx.restore();
+  shootingZone();
   ctx.strokeStyle = '#ffffffc0'; ctx.lineWidth = 3;
   ctx.beginPath(); ctx.roundRect(0, 0, W, H, CORNER);
   ctx.moveTo(0, H / 2); ctx.lineTo(W, H / 2);
@@ -331,6 +356,13 @@ function draw() {
     ctx.fillText(i % 11 + 1, x, y + 1);
   });
 
+  if (stamp) {
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round'; ctx.strokeStyle = '#fff'; ctx.fillStyle = '#c1121f';
+    for (const [text, size, y] of [['GOL ANNULLATO', 74, 440], ['palla fuori dalla zona tiro', 40, 510]]) {
+      ctx.font = `900 ${size}px system-ui`; ctx.lineWidth = size / 6;
+      ctx.strokeText(text, W / 2, y); ctx.fillText(text, W / 2, y);
+    }
+  }
   if (party) drawParty();
   if (aim) {
     const [x, y] = view(pos[aim.p]), { ux, uy, f } = aim, r = radius(aim.p), len = 70 + 130 * f;

@@ -1,8 +1,9 @@
 // La partita intera sta in un link: posizioni a inizio turno + i colpi del turno.
 // Posizioni attuali, punteggio, turno e colpi rimasti si ricalcolano, quindi non si possono falsificare a parte.
 // Regole: v 1 e 2 = versioni precedenti (le partite iniziate allora finiscono così), v 3 = azioni e portiere automatico,
-// v 4 = come 3, ma la palla che tocca un avversario non è persa. Una partita passa alla 4 con l'azione successiva.
-import { kickoff, play, play3, penalty, isKeeper, validMove, teamOf, allowance, FORMATIONS, BALL, W, H, WIN } from './physics.js';
+// v 4 = come 3, ma la palla che tocca un avversario non è persa; v 5 = per segnare la palla deve essere tutta nella zona tiro.
+// Una partita 3 o 4 passa alla 5 con l'azione successiva.
+import { kickoff, play, play3, penalty, isKeeper, inZone, validMove, teamOf, allowance, FORMATIONS, BALL, W, H, WIN } from './physics.js';
 
 export const FLICKS = 6, SAME = 3, GUARDS = 2;  // colpi per azione, di fila con la stessa pedina, mosse difensive
 export const HALF = 10, FULL = 20, EXTRA = 22;  // azioni (delle due squadre insieme) a fine tempo, partita, supplementare
@@ -26,7 +27,7 @@ const cleanNames = (a, b) => [cleanName(a, 'Squadra 1'), cleanName(b, 'Squadra 2
 const pairOf = (side, mine, other) => (side === 0 ? [mine, other] : [other, mine]);
 
 // Chi sfida (start) sceglie formazione e colore; poi sceglie l'altro; poi batte chi ha sfidato.
-export function newGame({ names, start = 0, form = 0, color = 0, skill = [3, 3], tally = [0, 0, 0, 0], i = Date.now(), v = 4 }) {
+export function newGame({ names, start = 0, form = 0, color = 0, skill = [3, 3], tally = [0, 0, 0, 0], i = Date.now(), v = 5 }) {
   return derive({
     i, n: 0, v, a: 0, pens: [0, 0], keep: pairOf(start, skill, null), names: cleanNames(...names), start, forms: pairOf(start, form, null), cols: pairOf(start, color, null),
     tally, base: [0, 0], moves: [],
@@ -41,7 +42,7 @@ export function choose(g, form, color, skill = [3, 3]) {
 export function advance(g, { p, vx, vy }) {
   const move = { p, vx: vx || 0, vy: vy || 0 }; // || 0: niente "-0"
   return derive({
-    ...core(g), n: g.n + 1, v: g.v === 3 && g.ended ? 4 : Math.max(g.v, 2),
+    ...core(g), n: g.n + 1, v: g.v >= 3 && g.ended ? 5 : Math.max(g.v, 2),
     ...(g.ended ? { from: g.pos, base: g.score, a: g.act, pens: g.shoot, moves: [move] } : { moves: [...g.moves, move] }),
   });
 }
@@ -93,7 +94,7 @@ function derive3(c) {
       continue;
     }
     if (!validMove(move, by) || isKeeper(move.p) || (phase === 'attack' && move.p === tired()) || (phase === 'pen' && move.p % 11 !== 9)) return null;
-    const opt = { keep: c.keep, mode: phase === 'attack' ? 'play' : phase, free: c.v >= 4 }, r = play3(pos, move, opt);
+    const opt = { keep: c.keep, mode: phase === 'attack' ? 'play' : phase, free: c.v >= 4, whole: c.v >= 5 }, r = play3(pos, move, opt);
     last = r.result;
     left--;
     if (phase === 'pen') {
@@ -142,6 +143,9 @@ function derive3(c) {
   };
 }
 
+// Da dove si trova la palla, il gol di chi è di turno vale?
+export const canScore = g => inZone(g.turn, g.pos[BALL][1], g.v >= 5);
+
 // Le pedine che chi è di turno può muovere.
 export const canMove = (g, p) => teamOf(p) === g.turn &&
   (g.v < 3 || (!isKeeper(p) && p !== g.tired && (g.phase !== 'pen' || p % 11 === 9)));
@@ -187,7 +191,7 @@ export function encode(g) {
 
 export function decode(q) {              // q: URLSearchParams. null se il link non è valido
   const ints = (k, d) => (q.get(k) ?? d).split('.').map(x => (/^\d{1,6}$/.test(x) ? Number(x) : null));
-  const v = { 2: 2, 3: 3, 4: 4 }[q.get('r')] || 1;
+  const v = { 2: 2, 3: 3, 4: 4, 5: 5 }[q.get('r')] || 1;
   const f = q.get(v >= 3 ? 'p' : 'f') || '';
   if (!/^[0-9a-z]{138}$/.test(f)) return null;
   const at = f.match(/.{3}/g).map(x => (parseInt(x, 36) - 200) / 10);
@@ -220,7 +224,7 @@ export function decode(q) {              // q: URLSearchParams. null se il link 
       return { p, vx, vy };
     });
   }
-  if (moves.length > [0, 1, 3, 8, 8][v] || moves.length > n || (moves.length && forms.includes(null))) return null;
+  if (moves.length > [0, 1, 3, 8, 8, 8][v] || moves.length > n || (moves.length && forms.includes(null))) return null;
   if (!moves.length && n > 1) return null;
   if (moves.length && !validMove(moves[0], teamOf(moves[0].p))) return null;
   return derive({ i, n, names: cleanNames(q.get('a'), q.get('b')), start, forms, cols, tally, from, base, moves, v, a, pens, keep });

@@ -147,7 +147,7 @@ test('gruppi, token e link sbagliati', async () => {
 });
 
 test('regole nuove: un avviso per azione, con momento della partita e motivo', async () => {
-  const { red, g } = await setup(4);
+  const { red, g } = await setup(5);
   assert.match(last().text, /^👉 TOCCA A 🔴 ANNA\n⏱ 1° TEMPO · AZIONE 1\/5/);
   const sent = () => tg.log.filter(m => m === 'sendMessage').length, n = sent(), m = { p: 1, vx: 0, vy: 200 };
   let x = g;

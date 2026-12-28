@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { newGame, choose, advance, encode, decode, newer, record, clash, COLORS, canMove, momentText, SKIP } from '../docs/state.js';
+import { newGame, choose, advance, encode, decode, newer, record, clash, COLORS, canMove, canScore, momentText, SKIP } from '../docs/state.js';
 import { WIN, BALL, FORMATIONS, kickoff, radius, allowance, play3, penalty, W, H } from '../docs/physics.js';
 
 const link = g => new URLSearchParams(encode(g));
 const fresh = (o = {}) => choose(newGame({ names: ['Anna', 'Bruno'], v: 2, ...o }), 1, 1); // regole precedenti
-const fresh3 = (o = {}) => fresh({ v: 4, ...o });
+const fresh3 = (o = {}) => fresh({ v: 5, ...o });
 // Partita con la palla all'altezza y e tutti ai lati, pronta per un nuovo turno.
 const at = (y, turn = 0) => {
   const g = fresh(), pos = kickoff(0).map((_, i) => (i === BALL ? [340, y] : [i < 11 ? 30 : 650, 150 + (i % 11) * 60]));
@@ -151,10 +151,10 @@ test('prima palla mancata: mossa libera; seconda: azione finita e due mosse dife
 test('regole 3 (azione già iniziata): palla su avversario fermo persa; difesa che tocca qualcosa: annullata', () => {
   const start = put(act(0, 340, 600), { 9: [340, 640], 15: [340, 520] });
   const now = same(hit(start, 9, 2500));  // regole attuali: si continua
-  assert.equal(now.last, 'ok'); assert.equal(now.phase, 'attack'); assert.equal(now.left, 5); assert.equal(now.v, 4);
+  assert.equal(now.last, 'ok'); assert.equal(now.phase, 'attack'); assert.equal(now.left, 5); assert.equal(now.v, 5);
   const q = link(now); q.set('r', '3');
   let g = decode(q);
-  assert.equal(same(advance(advance(g, SKIP), { p: 12, vx: 0, vy: 200 })).v, 4); // l'azione dopo usa le regole nuove
+  assert.equal(same(advance(advance(g, SKIP), { p: 12, vx: 0, vy: 200 })).v, 5); // l'azione dopo usa le regole nuove
   assert.equal(g.result, 'lost'); assert.equal(g.phase, 'guard');
   const before = g.pos;
   g = same(hit(g, 9, 3000));
@@ -256,4 +256,18 @@ test('se la palla si muove per un mio colpo, il colpo non è mai "mancato"', () 
     pos = r.pos;
   }
   assert.ok(missed > 100);
+});
+
+test('zona tiro: conta la palla, tutta dentro; la pedina può partire da lontano', () => {
+  for (const [t, y, ok] of [[0, 239, true], [0, 241, false], [0, 260, false], [1, 761, true], [1, 759, false]]) {
+    const p = t * 11 + 9, far = t ? y - 300 : y + 300;          // pedina a 300 unità dalla palla
+    const g = put(act(t, 262, y), { [p]: [262, far] });
+    assert.equal(canScore(g), ok, `palla a ${y}`);
+    const r = same(hit(g, p, 5990));
+    assert.equal(r.result, ok ? 'goal' : 'far', `palla a ${y}`);
+    if (!ok) { assert.deepEqual(r.score, [0, 0]); assert.deepEqual(r.pos, g.pos); }
+  }
+  // un gol già segnato con le regole 4 resta valido
+  const line = hit(put(act(0, 262, 245), { 9: [262, 300] }), 9, 5990), q = link(line);
+  assert.equal(line.result, 'far'); q.set('r', '4'); assert.equal(decode(q).result, 'goal');
 });

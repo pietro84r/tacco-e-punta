@@ -51,7 +51,8 @@ export function validMove(m, turn) {
 
 // opt = null: regole precedenti (portiere mosso a mano).
 // opt = { keep: capacità dei due portieri [riflessi, area] da 1 a 5, mode: 'play' | 'guard' | 'pen',
-// free: true = la palla che tocca un avversario non è persa (solo la parata chiude l'azione) }
+// free: true = la palla che tocca un avversario non è persa (solo la parata chiude l'azione),
+// whole: true = per segnare la palla deve essere tutta oltre la linea della zona tiro }
 export function createSim(pos, move, opt = null) {
   const b = pos.map(([x, y], i) => ({
     x, y, vx: 0, vy: 0, r: radius(i), im: opt && isKeeper(i) ? 0 : invMass(i), f: friction(i),
@@ -221,6 +222,9 @@ export function play(pos, move, score, forms, zone) {
 export const AREA = { l: 200, r: 480, d: 80 }; // area del portiere: vietato fermarci una propria pedina senza giocare la palla
 const inArea = (team, [x, y]) => x > AREA.l && x < AREA.r && (team === 0 ? y > H - AREA.d : y < AREA.d);
 
+// La palla è nella zona da cui il gol di team vale?
+export const inZone = (team, y, whole) => (team === 0 ? y : H - y) <= ZONE - (whole ? radius(BALL) : 0);
+
 // Esiti: ok, miss (palla non toccata), lost (presa da un avversario), saved, area, foul, far, goal, own;
 // in difesa guard o void (annullata); nei tiri finali in o out.
 export function play3(pos, move, opt) {
@@ -230,7 +234,7 @@ export function play3(pos, move, opt) {
   if (opt.mode === 'pen') return back(!s.foul && s.goal === s.team ? 'in' : 'out');
   const guard = opt.mode === 'guard';
   if (s.foul) return back(guard ? 'void' : 'foul');
-  if (s.goal === s.team) return back((s.team === 0 ? s.startY <= ZONE : s.startY >= H - ZONE) ? 'goal' : 'far');
+  if (s.goal === s.team) return back(inZone(s.team, s.startY, opt.whole) ? 'goal' : 'far');
   if (s.goal >= 0) return back('own');
   const next = s.b.map(o => [round(o.x), round(o.y)]);
   if (!s.touched && inArea(s.team, next[move.p]) && !inArea(s.team, pos[move.p])) return back(guard ? 'void' : 'area');
