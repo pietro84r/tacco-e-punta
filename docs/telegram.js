@@ -1,7 +1,7 @@
 // Il gruppo Telegram fa da server. Il messaggio fissato ("tabellone") contiene la partita.
 // A ogni colpo il bot aggiorna il tabellone; a fine turno scrive nel gruppo un solo messaggio
 // che dice a chi tocca, con il solo pulsante di chi deve giocare.
-import { encode, decode, newer, newGame, record, moment, EXTRA, COLORS } from './state.js';
+import { encode, decode, newer, newGame, record, momentText, EXTRA, COLORS } from './state.js';
 
 const API = 'https://api.telegram.org';
 const wait = ms => new Promise(r => setTimeout(r, ms));
@@ -79,7 +79,7 @@ function tally(g) {
 function board(room, g) {
   const now = g.over ? 'Partita finita.' : `Tocca a ${dot(g, g.turn)}${g.names[g.turn]}: usa il pulsante nell'ultimo messaggio del bot.`;
   return {
-    text: `⚽ ${scoreLine(g)}\n${tally(g)}${now}\nTocca il pallone qui sopra per guardare la partita. Non togliere questo messaggio.`,
+    text: `⚽ ${scoreLine(g)}\n${!g.over && momentText(g) ? `⏱ ${momentText(g)}\n` : ''}${tally(g)}${now}\nTocca il pallone qui sopra per guardare la partita. Non togliere questo messaggio.`,
     entities: [{ type: 'text_link', offset: 0, length: 1, url: makeLink(room, g, WATCH) }],
     link_preview_options: { is_disabled: true },
   };
@@ -89,21 +89,21 @@ function board(room, g) {
 function report(room, g) {
   const s = active(g), who = `${dot(g, s)}${g.names[s].toUpperCase()}`;
   const shots = g.left === 1 ? '1 colpo' : `${g.left} colpi`;
-  const head = g.over ? `🏆 HA VINTO ${dot(g, 1 - s)}${g.names[1 - s].toUpperCase()}` : `👉 TOCCA A ${who}${g.pick || g.v === 3 ? '' : ` (${shots})`}`;
+  const head = g.over ? `🏆 HA VINTO ${dot(g, 1 - s)}${g.names[1 - s].toUpperCase()}` : `👉 TOCCA A ${who}${g.pick || g.v >= 3 ? '' : ` (${shots})`}`;
   return {
-    text: [head, '', news(g), scoreLine(g), !g.over && moment(g) ? moment(g) : false, g.over && tally(g).trim()].filter(x => x !== false).join('\n'),
+    text: [head, !g.over && momentText(g) ? `⏱ ${momentText(g)}` : false, '', news(g), scoreLine(g), g.over && tally(g).trim()].filter(x => x !== false).join('\n'),
     reply_markup: { inline_keyboard: [[playButton(room, g)]] },
   };
 }
 
 function news(g) {
-  if (g.pick) return `${g.names[g.start]} lancia la sfida! Ora l'avversario sceglie formazione e colore${g.v === 3 ? ' e allena il portiere' : ''}.`;
+  if (g.pick) return `${g.names[g.start]} lancia la sfida! Ora l'avversario sceglie formazione e colore${g.v >= 3 ? ' e allena il portiere' : ''}.`;
   if (!g.steps.length) return 'Squadre pronte, si comincia!';
   const name = g.names[g.by];
   const other = g.names[1 - g.by];
   if (g.act > EXTRA) return `${name}: ${g.steps.filter(x => x.result === 'in').length} gol su ${g.steps.length} nei tiri finali.`;
   const what = {
-    lost: `${name} ha perso palla.`, saved: `Parata del portiere di ${other}!`, miss: `${name} ha mancato la palla.`,
+    lost: `${name} ha perso palla.`, saved: `Parata del portiere di ${other}!`, miss: `${name} ha mancato la palla all'ultimo colpo.`,
     limit: `${name} ha finito i colpi.`,
     ok: g.steps.length > 1 ? `${name} ha fatto ${g.steps.length} colpi.` : `${name} ha mosso.`, foul: `Fallo di ${name}: colpo annullato.`,
     far: `${name} ha tirato da troppo lontano: gol annullato.`, goal: `Gol di ${name}!`, own: `Autogol di ${name}!`,

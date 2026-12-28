@@ -11,7 +11,7 @@ const make = (tag, attrs = {}, ns) => {
 };
 
 // taken = colore dell'avversario (non selezionabile, come quelli troppo simili)
-export function mountPicker(box, { form = 0, color = 0, taken = null, keeper = true, onChange = () => {} } = {}) {
+export function mountPicker(box, { form = 0, color = 0, taken = null, keeper = true, optional = false, onChange = () => {} } = {}) {
   let skill = null;
   const free = c => taken === null || !clash(c, taken);
   if (!free(color)) color = COLORS.findIndex((_, c) => free(c));
@@ -32,7 +32,7 @@ export function mountPicker(box, { form = 0, color = 0, taken = null, keeper = t
     colors.append(b);
   });
   const drill = make('button', { type: 'button', class: 'drill' });
-  drill.textContent = '🧤 Allena il portiere (5 tiri)';
+  drill.textContent = optional ? '🧤 Allena il portiere (facoltativo: 3 e 3)' : '🧤 Allena il portiere (5 tiri)';
   drill.onclick = async () => {
     skill = await train(COLORS[color].hex);
     if (!skill) return;
@@ -48,5 +48,5 @@ export function mountPicker(box, { form = 0, color = 0, taken = null, keeper = t
   }
   box.replaceChildren(preview, forms, colors, ...(keeper ? [drill] : []));
   paint();
-  return () => ({ form, color, skill: skill || undefined, ready: !keeper || !!skill });
+  return () => ({ form, color, skill: skill || undefined, ready: !keeper || optional || !!skill });
 }

@@ -63,3 +63,8 @@ dialog h2 { margin: 0 0 6px; } dialog h3 { margin: 16px 0 2px; font-size: 16px; 
 #train button { min-height: 48px; }
 dialog ol { margin: 4px 0; padding-left: 20px; } dialog li { margin: 5px 0; }
 #tally { line-height: 1.3; }
+#clock { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 2px 14px 6px; padding: 5px 12px; border-radius: 8px; background: #f4f1e6; color: #14301f; font-size: 17px; white-space: nowrap; }
+#clock b { font-weight: 800; }
+#pips { display: flex; gap: 5px; }
+#pips i { width: 14px; height: 14px; border-radius: 50%; border: 2px solid #14301f; }
+#pips .done { background: #14301f; } #pips .now { background: #ffd84d; box-shadow: 0 0 0 2px #14301f; }

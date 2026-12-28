@@ -1,7 +1,7 @@
 import { record } from './state.js';
 import { mountPicker } from './picker.js';
 import { call, readLink, validToken, findGroups, startGame, makeLink, newRoom, WATCH } from './telegram.js';
-import { openGame } from './game.js';
+import { openGame, openSolo, soloText } from './game.js';
 
 const $ = id => document.getElementById(id);
 const SAVED = 'partite';
@@ -90,7 +90,12 @@ for (const b of document.querySelectorAll('.info')) b.onclick = () => { $('guide
 $('guideClose').onclick = () => $('guide').close();
 $('guide').onclick = e => { if (e.target === $('guide')) $('guide').close(); }; // tocco fuori
 
+const SOLO = 'prova';               // …/#prova apre la prova da solo
+$('solo').onclick = () => { location.hash = SOLO; };
 const link = readLink(location.hash);
-if (link) enter(link); else home();
+if (location.hash === `#${SOLO}`) {
+  $('game').hidden = false;
+  openSolo(localStorage.getItem(SOLO), g => localStorage.setItem(SOLO, soloText(g)));
+} else if (link) enter(link); else home();
 addEventListener('hashchange', () => location.reload());
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});

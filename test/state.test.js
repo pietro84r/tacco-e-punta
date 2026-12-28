@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { newGame, choose, advance, encode, decode, newer, record, clash, COLORS, canMove, moment, SKIP } from '../docs/state.js';
+import { newGame, choose, advance, encode, decode, newer, record, clash, COLORS, canMove, momentText, SKIP } from '../docs/state.js';
 import { WIN, BALL, FORMATIONS, kickoff, radius, allowance, play3, penalty, W, H } from '../docs/physics.js';
 
 const link = g => new URLSearchParams(encode(g));
 const fresh = (o = {}) => choose(newGame({ names: ['Anna', 'Bruno'], v: 2, ...o }), 1, 1); // regole precedenti
-const fresh3 = (o = {}) => fresh({ v: 3, ...o });
+const fresh3 = (o = {}) => fresh({ v: 4, ...o });
 // Partita con la palla all'altezza y e tutti ai lati, pronta per un nuovo turno.
 const at = (y, turn = 0) => {
   const g = fresh(), pos = kickoff(0).map((_, i) => (i === BALL ? [340, y] : [i < 11 ? 30 : 650, 150 + (i % 11) * 60]));
@@ -148,13 +148,17 @@ test('prima palla mancata: mossa libera; seconda: azione finita e due mosse dife
   assert.equal(same(advance(two, { p: 12, vx: -300, vy: 0 })).by, 1);
 });
 
-test('palla su avversario fermo: persa; difesa che tocca qualcosa: annullata', () => {
-  let g = put(act(0, 340, 600), { 9: [340, 640], 15: [340, 520] });
-  g = same(hit(g, 9, 2500));
+test('regole 3 (azione già iniziata): palla su avversario fermo persa; difesa che tocca qualcosa: annullata', () => {
+  const start = put(act(0, 340, 600), { 9: [340, 640], 15: [340, 520] });
+  const now = same(hit(start, 9, 2500));  // regole attuali: si continua
+  assert.equal(now.last, 'ok'); assert.equal(now.phase, 'attack'); assert.equal(now.left, 5); assert.equal(now.v, 4);
+  const q = link(now); q.set('r', '3');
+  let g = decode(q);
+  assert.equal(same(advance(advance(g, SKIP), { p: 12, vx: 0, vy: 200 })).v, 4); // l'azione dopo usa le regole nuove
   assert.equal(g.result, 'lost'); assert.equal(g.phase, 'guard');
   const before = g.pos;
   g = same(hit(g, 9, 3000));
-  assert.equal(g.last, 'void'); assert.deepEqual(g.pos, before); assert.equal(g.left, 1);
+  assert.equal(g.last, 'void'); assert.equal(g.v, 3); assert.deepEqual(g.pos, before); assert.equal(g.left, 1);
 });
 
 test('fallo, tiro da lontano, area vietata', () => {
@@ -179,11 +183,11 @@ test('gol, tempi, supplementare, tiri finali', () => {
   const goal = (a, score, shoot) => hit(put(act(a, 260, a % 2 ? H - 150 : 150, score, shoot), { [a % 2 * 11 + 9]: [262, a % 2 ? H - 200 : 200] }), a % 2 * 11 + 9, 5900);
   let g = same(goal(0, [0, 0]));
   assert.equal(g.result, 'goal'); assert.ok(g.ended); assert.deepEqual(g.pos, kickoff(1, g.forms)); assert.deepEqual(g.score, [1, 0]);
-  g = same(goal(4, [2, 0])); assert.ok(g.over); assert.equal(g.winner, 0); assert.equal(moment(g), 'Finita');
+  g = same(goal(4, [2, 0])); assert.ok(g.over); assert.equal(g.winner, 0); assert.equal(momentText(g), 'PARTITA FINITA');
   const miss = (a, score) => { const p = a % 2 * 11 + 1, m = { p, vx: 0, vy: 200 }; return advance(advance(act(a, 340, 500, score), m), m); };
-  g = same(miss(9, [1, 0])); assert.ok(g.ended && !g.over); assert.deepEqual(g.pos, kickoff(0, g.forms)); assert.equal(moment(g), '2° tempo · azione 1 di 5');
+  g = same(miss(9, [1, 0])); assert.ok(g.ended && !g.over); assert.deepEqual(g.pos, kickoff(0, g.forms)); assert.equal(momentText(g), '2° TEMPO · AZIONE 1/5');
   g = same(miss(19, [1, 0])); assert.equal(g.winner, 0); assert.ok(g.over);
-  g = same(miss(19, [2, 2])); assert.ok(!g.over); assert.equal(moment(g), 'Supplementare');
+  g = same(miss(19, [2, 2])); assert.ok(!g.over); assert.equal(momentText(g), 'SUPPLEMENTARI');
   g = same(goal(20, [2, 2])); assert.ok(!g.over); assert.deepEqual(g.score, [3, 2]);
   g = same(miss(21, [3, 2])); assert.equal(g.winner, 0);
   g = same(miss(21, [1, 1])); assert.equal(g.phase, 'pen'); assert.equal(g.left, 3); assert.deepEqual(g.pos, penalty(0, 0, 0)); assert.ok(canMove(g, 9) && !canMove(g, 8));
@@ -236,4 +240,20 @@ test('partite casuali: finiscono sempre, i link restano corti e fedeli', () => {
   }
   console.log('azioni per partita', Math.min(...turns), '-', Math.max(...turns), 'ai tiri finali', pens, 'link', longest, seen);
   assert.ok(longest < 400);
+});
+
+test('se la palla si muove per un mio colpo, il colpo non è mai "mancato"', () => {
+  let seed = 5; const rnd = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+  let pos = kickoff(0), missed = 0;
+  for (let k = 0; k < 6000; k++) {
+    if (k % 60 === 0) pos = kickoff(k % 2);
+    const t = k % 2, [bx, by] = pos[BALL], dist = i => Math.hypot(pos[i][0] - bx, pos[i][1] - by);
+    const p = Array.from({ length: 10 }, (_, i) => t * 11 + i + 1).sort((a, b) => dist(a) - dist(b))[k % 3];
+    const a = Math.atan2(by - pos[p][1], bx - pos[p][0]) + (rnd() - 0.5) * (k % 4 < 2 ? 0.5 : 3), v = 300 + 5000 * rnd();
+    const r = play3(pos, { p, vx: Math.round(Math.cos(a) * v), vy: Math.round(Math.sin(a) * v) }, { keep: [[3, 3], [3, 3]], mode: 'play', free: true });
+    if (r.result === 'miss') { missed++; assert.ok(Math.hypot(r.pos[BALL][0] - bx, r.pos[BALL][1] - by) < 0.08, `colpo ${k}`); }
+    assert.notEqual(r.result, 'lost');
+    pos = r.pos;
+  }
+  assert.ok(missed > 100);
 });

@@ -1,5 +1,5 @@
 import { W, H, GOAL_L, GOAL_R, CORNER, ZONE, BALL, MAX_V, AREA, radius, teamOf, kickoff, createSim, step } from './physics.js';
-import { newGame, choose, advance, newer, record, canMove, moment, EXTRA, SKIP, COLORS } from './state.js';
+import { newGame, choose, advance, newer, record, canMove, moment, encode, decode, HALF, EXTRA, SKIP, COLORS } from './state.js';
 import { mountPicker } from './picker.js';
 import { publish, fetchGame, hasPrivate, makeLink, WATCH } from './telegram.js';
 
@@ -8,6 +8,7 @@ const canvas = $('c'), ctx = canvas.getContext('2d');
 const MX = 20, MY = 44;           // margini attorno al campo
 const MIN_POWER = 0.04;           // sotto questa forza il colpo è annullato
 
+let solo = false;                  // prova: gioco per entrambe le squadre, senza Telegram
 let room = null, g = null, me = 0; // gruppo, partita, la mia squadra
 let pos = kickoff(0);              // posizioni disegnate
 let aim = null;                    // pedina scelta: { p, ux, uy (direzione sullo schermo), f (forza da 0 a 1) }
@@ -27,7 +28,7 @@ const EVENTS = {
   far: ['Tiro da troppo lontano: gol annullato', 'Gol avversario annullato: tiro da lontano'],
   goal: ['Gol!', 'Gol dell\'avversario'], own: ['Autogol', 'Autogol dell\'avversario'],
   lost: ['Palla persa', 'Palla recuperata'], saved: ['Tiro parato', 'Il tuo portiere ha parato!'],
-  miss: ['Palla mancata', 'L\'avversario ha mancato la palla'], limit: ['Hai finito i 6 colpi', 'L\'avversario ha finito i colpi'],
+  miss: ['Ultimo colpo a vuoto', 'L\'avversario ha sbagliato l\'ultimo colpo'], limit: ['Hai finito i 6 colpi', 'L\'avversario ha finito i colpi'],
 };
 // Cosa è appena successo a chi sta ancora giocando il suo turno.
 const NOW = {
@@ -44,15 +45,30 @@ function header(score) {
   }
   $('score').textContent = `${score[0]} – ${score[1]}`;
   for (const t of [0, 1]) {
-    const k = g.v === 3 && g.keep[t];
+    const k = g.v >= 3 && g.keep[t];
     $(`k${t}`).textContent = k ? `🧤 riflessi ${k[0]} · area ${k[1]}` : '';
   }
 }
+// Fascia sotto il punteggio: tempo e azione in corso (o quella che si sta rivedendo).
+function clock(act) {
+  const m = moment(g, act), box = $('clock');
+  box.hidden = !m;
+  if (!m) return;
+  $('period').textContent = m.period;
+  const pens = g.act > EXTRA || (g.act === EXTRA && !g.ended);
+  $('action').textContent = m.n ? `AZIONE ${m.n}/${m.of}` : pens ? `TIRI ${g.shoot[0]} – ${g.shoot[1]}` : '';
+  $('pips').replaceChildren(...Array.from({ length: m.n ? m.of : 0 }, (_, k) => {
+    const e = document.createElement('i');
+    e.className = k + 1 < m.n ? 'done' : k + 1 === m.n ? 'now' : '';
+    return e;
+  }));
+}
 // Cosa deve fare chi è di turno.
 function task() {
-  if (g.phase === 'guard') return `DIFENDI: ${g.left === 1 ? '1 mossa' : `${g.left} mosse`}, senza toccare nulla`;
-  if (g.phase === 'pen') return `TIRI FINALI: ${shots(g.left)}`;
-  return `TOCCA A TE: ${shots(g.left)}`;
+  const who = solo ? g.names[me].toUpperCase() : '';
+  if (g.phase === 'guard') return `${who && `${who}: `}DIFENDI: ${g.left === 1 ? '1 mossa' : `${g.left} mosse`}, senza toccare nulla`;
+  if (g.phase === 'pen') return `${who ? `${who}: tiri` : 'TIRI'} FINALI: ${shots(g.left)}`;
+  return `${who ? `TOCCA A ${who}` : 'TOCCA A TE'}: ${shots(g.left)}`;
 }
 const shots = n => `${n} ${n === 1 ? 'colpo' : 'colpi'} ${'●'.repeat(n)}`;
 
@@ -60,19 +76,20 @@ function show() {
   pos = g.pos;
   header(g.score);
   const [a, b] = record(g);
-  const pens = g.act > EXTRA || (g.act === EXTRA && !g.ended) ? `Tiri finali ${g.shoot[0]} – ${g.shoot[1]}` : moment(g);
-  $('tally').textContent = [pens, a + b ? `Vittorie ${a} – ${b}` : ''].filter(Boolean).join(' · ');
+  clock();
+  $('tally').textContent = solo ? 'Prova da solo' : a + b ? `Vittorie ${a} – ${b}` : '';
   const lost = me !== WATCH && g.over && g.winner !== me;
-  $('again').hidden = !g.over;     // la nuova partita può lanciarla chiunque dei due
+  $('again').hidden = !g.over && !solo;     // la nuova partita può lanciarla chiunque dei due
   $('pick').hidden = true;
   mark(g.over ? -1 : g.turn);
-  const mid = g.v === 3 && !g.ended && g.by === me && (g.phase === 'pen' || g.steps.length > 1 || g.last === 'free' || g.last === 'area') && NOW[g.last];
-  const ev = me !== WATCH && (mid || EVENTS[g.result]?.[g.by === me ? 0 : 1]);
-  const pre = ev ? `${ev}${ev.endsWith('!') ? '' : '.'} ` : '', mine = g.turn === me;
-  if (g.over) status(me === WATCH ? `Ha vinto ${g.names[g.winner]}` : lost ? 'Hai perso' : 'Hai vinto!', true);
+  const mid = g.v >= 3 && !g.ended && g.by === me && (g.phase === 'pen' || g.steps.length > 1 || g.last === 'free' || g.last === 'area') && NOW[g.last];
+  const ev = me !== WATCH && (mid || (!['guard', 'void'].includes(g.last) || g.ended ? EVENTS[g.result]?.[g.by === me ? 0 : 1] : ''));
+  const half = g.v >= 3 && g.act === HALF && g.ended ? 'Inizia il 2° TEMPO. ' : '';
+  const pre = half || (ev ? `${ev}${ev.endsWith('!') ? '' : '.'} ` : ''), mine = g.turn === me;
+  if (g.over) status(me === WATCH || solo ? `Ha vinto ${g.names[g.winner]}` : lost ? 'Hai perso' : 'Hai vinto!', true);
   else if (g.pick) {
     status(mine ? `${g.names[g.start]} ti sfida: TOCCA A TE` : `Aspetta: ${g.names[g.turn]} deve scegliere la squadra`, mine);
-    if (mine) pick('Scegli la tua squadra', g.cols[g.start], ({ form, color, skill }) => choose(g, form, color, skill), g.v === 3);
+    if (mine) pick(solo ? `${g.names[me]}: scegli la squadra` : 'Scegli la tua squadra', g.cols[g.start], ({ form, color, skill }) => choose(g, form, color, skill), g.v >= 3);
   } else status(pre + (mine ? task() : `${me === WATCH ? 'Stai guardando. ' : 'Aspetta: '}tocca a ${g.names[g.turn]}`), mine);
   controls();
   resize();
@@ -83,7 +100,7 @@ function pick(title, taken, next, keeper = true) {
   $('pickTitle').textContent = title;
   $('pickOk').hidden = false;
   const ready = () => { $('pickOk').disabled = !choice().ready; };
-  const choice = mountPicker($('pickBox'), { form: g.forms[me] ?? 0, color: g.cols[me] ?? 1, taken, keeper, onChange: ready });
+  const choice = mountPicker($('pickBox'), { form: g.forms[me] ?? 0, color: g.cols[me] ?? 1, taken, keeper, optional: solo, onChange: ready });
   $('pick').hidden = false;
   controls();
   ready();
@@ -91,7 +108,8 @@ function pick(title, taken, next, keeper = true) {
     $('pickOk').disabled = true;
     lock();
     if (!await send(next(choice()))) return;
-    if (location.hash) history.replaceState(null, '', makeLink(room, g)); // ricaricando resto lo stesso giocatore
+    if (solo) me = g.turn;
+    if (!solo && location.hash) history.replaceState(null, '', makeLink(room, g)); // ricaricando resto lo stesso giocatore
     show(); free();
   };
 }
@@ -126,6 +144,7 @@ function animate(from, move, opt) {
 // Invia la partita aggiornata al gruppo. Se fallisce, il colpo resta salvato e riparte alla riapertura.
 async function send(next) {
   g = next;                        // versione già valida per chi gioca
+  if (solo) { save(g); return true; }
   save(room, g);
   try {
     await publish(room, g, () => status('Connessione assente: riprovo a inviare la mossa…'));
@@ -144,12 +163,13 @@ async function flick(p, vx, vy) {
   lock();
   const step = next.steps.at(-1);
   // Salvato subito: se chiudi adesso il colpo vale lo stesso e parte alla riapertura.
-  localStorage.setItem(pendingKey(), JSON.stringify({ i: next.i, n: next.n, move: step.move }));
+  if (!solo) localStorage.setItem(pendingKey(), JSON.stringify({ i: next.i, n: next.n, move: step.move }));
   status('');
   if (step.result !== 'skip') await animate(step.from, step.move, step.opt);
   const sent = send(next);         // tutto fermo: la mossa parte da sola
   await celebrate(next, step);
   if (!await sent) return;
+  if (solo && !g.over) me = g.turn;  // il campo si gira per l'altra squadra
   show(); free();
 }
 
@@ -158,6 +178,7 @@ async function playSteps(steps) {
   $('again').hidden = true;
   $('pick').hidden = true;
   header(g.base);
+  clock(g.a);
   replay = { skip: false, stop: null };
   for (const [k, step] of steps.entries()) {
     if (step.result === 'skip') continue;
@@ -282,7 +303,7 @@ function draw() {
   ctx.moveTo(0, H / 2); ctx.lineTo(W, H / 2);
   ctx.moveTo(W / 2 + 75, H / 2); ctx.arc(W / 2, H / 2, 75, 0, 7);
   ctx.rect(140, 0, 400, 150); ctx.rect(140, H - 150, 400, 150);
-  if (g?.v === 3) for (const y of [0, H - AREA.d]) ctx.rect(AREA.l, y, AREA.r - AREA.l, AREA.d);
+  if (g?.v >= 3) for (const y of [0, H - AREA.d]) ctx.rect(AREA.l, y, AREA.r - AREA.l, AREA.d);
   ctx.stroke();
   ctx.setLineDash([12, 12]); ctx.lineWidth = 2;
   ctx.beginPath();
@@ -300,8 +321,9 @@ function draw() {
       ctx.beginPath(); ctx.arc(x, y, r + 5, 0, 7); ctx.stroke();
     }
     ctx.fillStyle = i === BALL ? '#fff' : look(t).hex;
-    ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
-    ctx.lineWidth = i === BALL ? 2 : 3;
+    const edge = i === BALL ? 2 : 3; // il bordo resta dentro la misura vera: se si toccano sullo schermo, si toccano davvero
+    ctx.beginPath(); ctx.arc(x, y, r - edge / 2, 0, 7); ctx.fill();
+    ctx.lineWidth = edge;
     ctx.strokeStyle = i === BALL ? '#222' : look(t).ink;
     ctx.stroke();
     if (i === BALL) return;
@@ -411,6 +433,7 @@ $('skip').addEventListener('click', () => { if (myTurn() && g.phase === 'guard')
 
 // Il pulsante del gruppo è uguale per tutti: prima chiedo chi è, poi lancia la sfida a suo nome.
 $('again').addEventListener('click', () => {
+  if (solo) { if (!busy) challenge(0); return; }
   if (busy || !g.over) return;
   $('again').hidden = true;
   $('pickTitle').textContent = 'Nuova partita: chi sei?';
@@ -427,13 +450,30 @@ $('again').addEventListener('click', () => {
   resize();
 });
 function challenge(t) {
-  me = room.s = t;
+  me = t;
+  if (room) room.s = t;
   pick(`${g.names[t]}, scegli la tua squadra`, null, ({ form, color, skill }) => newGame({
-    names: g.names, start: me, form, color, skill, tally: record(g), i: Math.max(Date.now(), g.i + 1),
+    names: g.names, start: me, form, color, skill, tally: solo ? undefined : record(g), i: Math.max(Date.now(), g.i + 1),
   }));
 }
 
 // ---------- avvio ----------
+// Prova da solo: tutto resta su questo dispositivo.
+export function openSolo(saved, onSave) {
+  solo = true; save = onSave;
+  $('again').textContent = 'Ricomincia';
+  addEventListener('resize', resize);
+  g = saved && decode(new URLSearchParams(saved));
+  const fresh = !g;
+  if (fresh) g = newGame({ names: ['Squadra 1', 'Squadra 2'] });
+  me = g.over ? 0 : g.turn;
+  if (fresh) { me = 0; header([0, 0]); clock(); status('Prova da solo: giochi per entrambe'); challenge(0); }
+  else show();
+  resize();
+  free();
+}
+export const soloText = game => new URLSearchParams(encode(game)).toString();
+
 export async function openGame(r, fromLink, known, onSave) {
   room = r; me = r.s; save = onSave;
   addEventListener('resize', resize);

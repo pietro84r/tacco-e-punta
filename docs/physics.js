@@ -50,7 +50,8 @@ export function validMove(m, turn) {
 }
 
 // opt = null: regole precedenti (portiere mosso a mano).
-// opt = { keep: capacità dei due portieri [riflessi, area] da 1 a 5, mode: 'play' | 'guard' | 'pen' }
+// opt = { keep: capacità dei due portieri [riflessi, area] da 1 a 5, mode: 'play' | 'guard' | 'pen',
+// free: true = la palla che tocca un avversario non è persa (solo la parata chiude l'azione) }
 export function createSim(pos, move, opt = null) {
   const b = pos.map(([x, y], i) => ({
     x, y, vx: 0, vy: 0, r: radius(i), im: opt && isKeeper(i) ? 0 : invMass(i), f: friction(i),
@@ -143,7 +144,7 @@ function contact(s, i, j) {
     const o = s.b[i];
     if (teamOf(i) === s.team) { s.touched = true; if (i !== s.p) s.mate = true; }
     else if (isKeeper(i)) s.lost = s.saved = true;
-    else if (o.vx === 0 && o.vy === 0) s.lost = true;   // solo gli avversari fermi prendono palla
+    else if (!s.opt.free && o.vx === 0 && o.vy === 0) s.lost = true;   // solo gli avversari fermi prendono palla
   } else if (!s.touched && teamOf(i) !== teamOf(j)) s.foul = true;
 }
 
@@ -168,6 +169,8 @@ export function step(s) {
     const d = Math.sqrt(d2), nx = dx / d, ny = dy / d, im = p.im + q.im, over = (R - d) / im;
     p.x -= nx * over * p.im; p.y -= ny * over * p.im;
     q.x += nx * over * q.im; q.y += ny * over * q.im;
+    // Anche uno sfioramento che sposta appena la palla vale come tocco.
+    if (s.opt?.free && j === BALL && s.opt.mode !== 'guard' && teamOf(i) === s.team) s.touched = true;
     const vn = (q.vx - p.vx) * nx + (q.vy - p.vy) * ny;
     if (vn < 0) {
       if (s.opt) contact(s, i, j);

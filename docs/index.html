@@ -22,6 +22,11 @@
     <label>Incolla il link della partita<input id="link" autocomplete="off" autocapitalize="off"></label>
     <button id="open">Apri la partita</button>
   </section>
+  <section>
+    <h2>Prova da solo</h2>
+    <p class="note">Giochi per entrambe le squadre su questo telefono, senza Telegram.</p>
+    <button id="solo" type="button">Inizia una prova</button>
+  </section>
   <details id="create">
     <summary>Crea una nuova partita</summary>
     <ol>
@@ -49,6 +54,7 @@
     <div id="score"></div>
     <div class="side"><div class="name" id="n1"></div><div class="keep" id="k1"></div></div>
   </header>
+  <div id="clock" hidden><b id="period"></b><span id="pips" aria-hidden="true"></span><b id="action"></b></div>
   <div id="status" role="status">Carico la partita…</div>
   <div id="wrap">
     <canvas id="c"></canvas>
@@ -81,11 +87,12 @@
   <h3>La tua azione</h3>
   <p>Continui a giocare finché tieni la palla, per <b>6 colpi</b> al massimo. La perdi se:</p>
   <ul>
-    <li>finisce contro un avversario fermo o il suo portiere;</li>
+    <li>la para il portiere avversario;</li>
     <li>la manchi. La prima volta è una <b>mossa libera</b>: serve anche per piazzare una pedina;</li>
     <li>tocchi un avversario prima della palla: è fallo e il colpo è annullato;</li>
     <li>tiri in porta da troppo lontano.</li>
   </ul>
+  <p>Se la palla tocca un altro avversario non succede nulla: continui a giocare.</p>
   <p>La stessa pedina può giocare la palla <b>3 volte di fila</b>. Poi deve toccarla un compagno.</p>
   <h3>Difesa</h3>
   <p>Finita l'azione, chi ha perso palla ha <b>2 mosse difensive</b>. Non devono toccare né la palla né altre pedine, altrimenti sono annullate. Con <b>Salta</b> ci rinunci. Dopo un gol e a fine tempo non ci sono.</p>
@@ -103,11 +110,14 @@
   <ul>
     <li>Due tempi da <b>5 azioni a testa</b>. Le squadre si alternano sempre, anche dopo un gol.</li>
     <li>Chi arriva a <b>3 gol</b> vince subito.</li>
+    <li>Tempo e azione in corso sono nella fascia sotto il punteggio.</li>
     <li>In parità: un'altra azione a testa, poi <b>tiri finali</b>, 3 per uno con il numero 10. Se serve si ripete, da più lontano.</li>
   </ul>
   <h3>Turni</h3>
   <p>Ogni colpo parte da solo quando tutto è fermo. A fine turno il bot scrive nel gruppo a chi tocca: il pulsante sotto quel messaggio è di chi deve giocare. Per guardare soltanto, tocca il pallone nel messaggio fissato. Con <b>Rivedi</b> riguardi l'ultima azione; un tocco sul campo salta alla fine.</p>
   <p>A partita finita chiunque dei due può toccare <b>Nuova partita</b>: indica chi è, sceglie formazione e colore, allena il portiere e batte il calcio d'inizio.</p>
+  <h3>Prova da solo</h3>
+  <p>Dalla schermata iniziale, <b>Inizia una prova</b>: giochi per entrambe le squadre e il campo si gira a ogni azione. L'allenamento è facoltativo e <b>Ricomincia</b> riparte da capo.</p>
   <p class="note">Le partite iniziate prima di queste regole finiscono con quelle vecchie: 3, 2 o 1 colpo per turno e portiere mosso a mano.</p>
   <button id="guideClose" type="button">Ho capito</button>
 </dialog>

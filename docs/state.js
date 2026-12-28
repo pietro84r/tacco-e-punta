@@ -1,6 +1,7 @@
 // La partita intera sta in un link: posizioni a inizio turno + i colpi del turno.
 // Posizioni attuali, punteggio, turno e colpi rimasti si ricalcolano, quindi non si possono falsificare a parte.
-// Regole: v 1 e 2 = versioni precedenti (le partite iniziate allora finiscono così), v 3 = azioni e portiere automatico.
+// Regole: v 1 e 2 = versioni precedenti (le partite iniziate allora finiscono così), v 3 = azioni e portiere automatico,
+// v 4 = come 3, ma la palla che tocca un avversario non è persa. Una partita passa alla 4 con l'azione successiva.
 import { kickoff, play, play3, penalty, isKeeper, validMove, teamOf, allowance, FORMATIONS, BALL, W, H, WIN } from './physics.js';
 
 export const FLICKS = 6, SAME = 3, GUARDS = 2;  // colpi per azione, di fila con la stessa pedina, mosse difensive
@@ -25,7 +26,7 @@ const cleanNames = (a, b) => [cleanName(a, 'Squadra 1'), cleanName(b, 'Squadra 2
 const pairOf = (side, mine, other) => (side === 0 ? [mine, other] : [other, mine]);
 
 // Chi sfida (start) sceglie formazione e colore; poi sceglie l'altro; poi batte chi ha sfidato.
-export function newGame({ names, start = 0, form = 0, color = 0, skill = [3, 3], tally = [0, 0, 0, 0], i = Date.now(), v = 3 }) {
+export function newGame({ names, start = 0, form = 0, color = 0, skill = [3, 3], tally = [0, 0, 0, 0], i = Date.now(), v = 4 }) {
   return derive({
     i, n: 0, v, a: 0, pens: [0, 0], keep: pairOf(start, skill, null), names: cleanNames(...names), start, forms: pairOf(start, form, null), cols: pairOf(start, color, null),
     tally, base: [0, 0], moves: [],
@@ -40,7 +41,7 @@ export function choose(g, form, color, skill = [3, 3]) {
 export function advance(g, { p, vx, vy }) {
   const move = { p, vx: vx || 0, vy: vy || 0 }; // || 0: niente "-0"
   return derive({
-    ...core(g), n: g.n + 1, v: Math.max(g.v, 2),
+    ...core(g), n: g.n + 1, v: g.v === 3 && g.ended ? 4 : Math.max(g.v, 2),
     ...(g.ended ? { from: g.pos, base: g.score, a: g.act, pens: g.shoot, moves: [move] } : { moves: [...g.moves, move] }),
   });
 }
@@ -53,9 +54,9 @@ function derive(c) {
   const more = { act: c.a, shoot: c.pens, winner: -1, phase: 'attack', free: 0, tired: -1 };
   if (!c.moves.length) {
     const pick = c.forms.includes(null), from = kickoff(c.start, c.forms), turn = pick ? 1 - c.start : c.start;
-    return { ...c, ...more, free: c.v === 3 ? 1 : 0, from, pick, pos: from, score: c.base, turn, left: pick ? 0 : c.v === 3 ? FLICKS : allowance(turn, from), ended: true, steps: [], result: null, by: -1, over: false };
+    return { ...c, ...more, free: c.v >= 3 ? 1 : 0, from, pick, pos: from, score: c.base, turn, left: pick ? 0 : c.v >= 3 ? FLICKS : allowance(turn, from), ended: true, steps: [], result: null, by: -1, over: false };
   }
-  if (c.v === 3) return derive3(c);
+  if (c.v >= 3) return derive3(c);
   const by = teamOf(c.moves[0].p), steps = [];
   let pos = c.from, score = c.base, turn = by, left = allowance(by, pos), ended = false, result = null;
   for (const move of c.moves) {
@@ -92,7 +93,7 @@ function derive3(c) {
       continue;
     }
     if (!validMove(move, by) || isKeeper(move.p) || (phase === 'attack' && move.p === tired()) || (phase === 'pen' && move.p % 11 !== 9)) return null;
-    const opt = { keep: c.keep, mode: phase === 'attack' ? 'play' : phase }, r = play3(pos, move, opt);
+    const opt = { keep: c.keep, mode: phase === 'attack' ? 'play' : phase, free: c.v >= 4 }, r = play3(pos, move, opt);
     last = r.result;
     left--;
     if (phase === 'pen') {
@@ -143,16 +144,18 @@ function derive3(c) {
 
 // Le pedine che chi è di turno può muovere.
 export const canMove = (g, p) => teamOf(p) === g.turn &&
-  (g.v !== 3 || (!isKeeper(p) && p !== g.tired && (g.phase !== 'pen' || p % 11 === 9)));
+  (g.v < 3 || (!isKeeper(p) && p !== g.tired && (g.phase !== 'pen' || p % 11 === 9)));
 
 // A che punto è la partita.
-export function moment(g) {
-  if (g.v !== 3 || g.pick) return '';
-  if (g.over) return 'Finita';
-  if (g.act >= EXTRA) return 'Tiri finali';
-  if (g.act >= FULL) return 'Supplementare';
-  return `${g.act < HALF ? 1 : 2}° tempo · azione ${((g.act % HALF) >> 1) + 1} di ${HALF / 2}`;
+// act = azione da descrivere (quella da giocare, o quella che si sta rivedendo).
+export function moment(g, act = g.act) {
+  if (g.v < 3 || g.pick) return null;
+  if (g.over && act === g.act) return { period: 'PARTITA FINITA' };
+  if (act >= EXTRA) return { period: 'TIRI FINALI' };
+  if (act >= FULL) return { period: 'SUPPLEMENTARI' };
+  return { period: `${act < HALF ? 1 : 2}° TEMPO`, n: ((act % HALF) >> 1) + 1, of: HALF / 2 };
 }
+export const momentText = g => { const m = moment(g); return !m ? '' : m.n ? `${m.period} · AZIONE ${m.n}/${m.of}` : m.period; };
 
 // Storico tra i due: [vittorie 1, vittorie 2, gol 1, gol 2], compresa la partita appena finita.
 export function record(g) {
@@ -169,12 +172,12 @@ const pack3 = m => m.p.toString(36) + [m.vx, m.vy].map(v => (v + 6000).toString(
 export function encode(g) {
   const o = {
     // Le regole nuove usano "p" per le posizioni: una copia vecchia del gioco rifiuta il link invece di leggerlo male.
-    i: g.i.toString(36), n: g.n, a: g.names[0], b: g.names[1], [g.v === 3 ? 'p' : 'f']: g.from.flat().map(pack).join(''), k: g.base.join('.'),
+    i: g.i.toString(36), n: g.n, a: g.names[0], b: g.names[1], [g.v >= 3 ? 'p' : 'f']: g.from.flat().map(pack).join(''), k: g.base.join('.'),
     o: g.forms.map(x => x ?? 'x').join('.'), e: g.cols.map(x => x ?? 'x').join('.'), z: g.start, y: g.tally.join('.'),
   };
-  if (g.moves.length) o.m = g.v === 3 ? g.moves.map(pack3).join('') : g.moves.map(m => [m.p, m.vx, m.vy].join('.')).join('_');
+  if (g.moves.length) o.m = g.v >= 3 ? g.moves.map(pack3).join('') : g.moves.map(m => [m.p, m.vx, m.vy].join('.')).join('_');
   if (g.v > 1) o.r = g.v;                // versione delle regole
-  if (g.v === 3) {
+  if (g.v >= 3) {
     o.q = g.keep.map(k => (k ? k.join('') : 'xx')).join('');
     if (g.a) o.x = g.a;
     if (g.a > EXTRA) o.j = g.pens.join('.');
@@ -184,15 +187,15 @@ export function encode(g) {
 
 export function decode(q) {              // q: URLSearchParams. null se il link non è valido
   const ints = (k, d) => (q.get(k) ?? d).split('.').map(x => (/^\d{1,6}$/.test(x) ? Number(x) : null));
-  const v = q.get('r') === '3' ? 3 : q.get('r') === '2' ? 2 : 1;
-  const f = q.get(v === 3 ? 'p' : 'f') || '';
+  const v = { 2: 2, 3: 3, 4: 4 }[q.get('r')] || 1;
+  const f = q.get(v >= 3 ? 'p' : 'f') || '';
   if (!/^[0-9a-z]{138}$/.test(f)) return null;
   const at = f.match(/.{3}/g).map(x => (parseInt(x, 36) - 200) / 10);
   const from = Array.from({ length: BALL + 1 }, (_, j) => [at[2 * j], at[2 * j + 1]]);
   if (from.some(([x, y]) => x < 0 || x > W || y < -20 || y > H + 20)) return null;
   const i = parseInt(q.get('i'), 36), n = Number(q.get('n')), base = ints('k', ''), start = Number(q.get('z') || 0);
   if (!Number.isSafeInteger(i) || !Number.isInteger(n) || n < 0 || (start !== 0 && start !== 1)) return null;
-  if (base.length !== 2 || base.some(s => s === null || s >= WIN + (v === 3 ? 1 : 0))) return null;
+  if (base.length !== 2 || base.some(s => s === null || s >= WIN + (v >= 3 ? 1 : 0))) return null;
   const forms = ints('o', '0.0'), cols = ints('e', '0.1'), tally = ints('y', '0.0.0.0');
   if (forms.length !== 2 || cols.length !== 2 || tally.length !== 4 || tally.includes(null)) return null;
   if (forms.some(x => x !== null && !FORMATIONS[x]) || cols.some(x => x !== null && !COLORS[x])) return null;
@@ -200,7 +203,7 @@ export function decode(q) {              // q: URLSearchParams. null se il link 
   if (cols[0] !== null && cols[1] !== null && clash(...cols)) return null;
   let moves = [], a = 0, pens = [0, 0], keep = [[3, 3], [3, 3]];
   const m = q.get('m') || '', num = x => parseInt(x, 36);
-  if (v === 3) {
+  if (v >= 3) {
     if (!/^([0-9a-m][0-9a-z]{6}){0,8}$/.test(m)) return null;
     moves = (m.match(/.{7}/g) || []).map(t => ({ p: num(t[0]), vx: num(t.slice(1, 4)) - 6000, vy: num(t.slice(4)) - 6000 }));
     const k = /^([1-5]{2}|xx)([1-5]{2}|xx)$/.exec(q.get('q') || '');
@@ -217,7 +220,7 @@ export function decode(q) {              // q: URLSearchParams. null se il link 
       return { p, vx, vy };
     });
   }
-  if (moves.length > [0, 1, 3, 8][v] || moves.length > n || (moves.length && forms.includes(null))) return null;
+  if (moves.length > [0, 1, 3, 8, 8][v] || moves.length > n || (moves.length && forms.includes(null))) return null;
   if (!moves.length && n > 1) return null;
   if (moves.length && !validMove(moves[0], teamOf(moves[0].p))) return null;
   return derive({ i, n, names: cleanNames(q.get('a'), q.get('b')), start, forms, cols, tally, from, base, moves, v, a, pens, keep });
