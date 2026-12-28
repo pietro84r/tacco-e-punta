@@ -296,20 +296,22 @@ function resize() {
   draw();
 }
 
-// Zona da cui vale il gol di chi sta attaccando: gialla accesa quando la palla ci è dentro.
+// Zona da cui vale il mio gol, solo mentre attacco io: gialla accesa quando la palla ci è dentro.
+// Ognuno vede la propria squadra in basso, quindi la zona è sempre in alto.
 function shootingZone() {
   if (!g || g.over || g.pick || g.phase !== 'attack') return;
-  const team = busy ? (g.ended && g.by >= 0 ? g.by : g.turn) : g.turn, top = team === (flip() ? 1 : 0), on = !busy && canScore(g);
+  const team = busy && g.ended && g.by >= 0 ? g.by : g.turn, on = !busy && canScore(g);
+  if (team !== me) return;
   ctx.save();
   ctx.beginPath(); ctx.roundRect(0, 0, W, H, CORNER); ctx.clip();
   ctx.fillStyle = on ? '#ffd84d8c' : '#ffd84d47';
-  ctx.fillRect(0, top ? 0 : H - ZONE, W, ZONE);
+  ctx.fillRect(0, 0, W, ZONE);
   ctx.fillStyle = '#ffd84d';
-  ctx.fillRect(0, (top ? ZONE : H - ZONE) - 3, W, 6);
+  ctx.fillRect(0, ZONE - 3, W, 6);
   ctx.restore();
   ctx.fillStyle = on ? '#fff' : '#ffe98f'; ctx.font = `800 ${on ? 38 : 28}px system-ui`;
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillText(on ? 'PUOI TIRARE' : 'ZONA TIRO: porta qui la palla', W / 2, top ? ZONE + 24 : H - ZONE - 24);
+  ctx.fillText(on ? 'PUOI TIRARE' : 'ZONA TIRO: porta qui la palla', W / 2, ZONE + 24);
 }
 
 function draw() {
